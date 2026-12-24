@@ -11,21 +11,160 @@ fn table_has_column(conn: &Connection, table: &str, column: &str) -> Result<bool
     Ok(cols.iter().any(|c| c == column))
 }
 
-fn migrate_drop_legacy_columns(conn: &Connection) -> Result<()> {
+fn migrate_drop_legacy_columns(conn: &Connection) -> Result<bool> {
     let legacy_cols = ["sube_unvani", "modul_bilgileri", "beyanname_bilgileri"];
+    let mut changed = false;
     for col in legacy_cols {
         if table_has_column(conn, "firms", col)? {
             conn.execute_batch(&format!("ALTER TABLE firms DROP COLUMN {};", col))?;
+            changed = true;
         }
     }
-    Ok(())
+    Ok(changed)
+}
+
+fn filter_json_keys(raw: &str, allowed: &[&str], merge_tel: bool) -> (String, bool) {
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return (raw.to_string(), false);
+    };
+    let Some(obj) = val.as_object_mut() else {
+        return (raw.to_string(), false);
+    };
+
+    let mut changed = false;
+
+    if merge_tel {
+        let alan = obj
+            .get("tel_alan")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !alan.is_empty() {
+            let no = obj
+                .get("tel_no")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let combined = if no.is_empty() {
+                alan
+            } else {
+                format!("{} {}", alan, no)
+            };
+            obj.insert("tel_no".to_string(), json!(combined));
+            changed = true;
+        }
+    }
+
+    let before = obj.len();
+    obj.retain(|k, _| allowed.contains(&k.as_str()));
+    if obj.len() != before {
+        changed = true;
+    }
+
+    if changed {
+        (serde_json::to_string(&val).unwrap_or_else(|_| raw.to_string()), true)
+    } else {
+        (raw.to_string(), false)
+    }
+}
+
+fn migrate_clean_json_fields(conn: &Connection) -> Result<bool> {
+    const FIRMA_KEYS: &[&str] = &[
+        "vergi_dairesi",
+        "vd_kodu",
+        "adres",
+        "adres_no",
+        "tel_no",
+        "tel2",
+        "cep1",
+        "eposta",
+        "eposta2",
+        "kep",
+    ];
+    const FAALIYET_KEYS: &[&str] = &[
+        "kurulus_tarihi",
+        "terk_tarihi",
+        "nace_kodu",
+        "tehlike_sinifi",
+        "faaliyet_adi",
+        "tic_sicil_mem",
+        "tic_sicil_no",
+        "mersis_no",
+        "isyeri_turu",
+        "isyeri_kodu",
+        "isyeri_mulkiyet",
+        "yetkili_ad_soyad",
+        "yetkili_tckn",
+        "yetkili_vkn",
+        "oda_sicil_no",
+        "taahhut_sermaye",
+        "odenen_sermaye",
+    ];
+    const SGK_KEYS: &[&str] = &[
+        "sgk_acilis_tarihi",
+        "sgk_kapanis_tarihi",
+        "m",
+        "is_kolu_kod",
+        "yeni",
+        "eski",
+        "isyeri_sira_no",
+        "il_kodu",
+        "ilce_kodu",
+        "kontrol_no",
+        "araci_kodu",
+        "is_kodu",
+        "sgk_bolge_mud",
+        "il",
+        "ilce",
+        "tehlike_derecesi",
+        "tehlike_sinifi",
+        "kvsp_orani",
+        "fazla_mesai_1",
+        "fazla_mesai_3",
+        "otomatik_bes",
+        "tesvik_6111",
+        "tesvik_6645_ay",
+        "imalat_5510",
+        "varsayilan_kanun_no",
+        "yedek_kanun_no",
+    ];
+
+    let rows: Vec<(String, String, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, firma_bilgileri, faaliyet_bilgileri, sgk_iskur_bilgileri FROM firms",
+        )?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+
+    let mut any_changed = false;
+    for (id, fb_raw, fab_raw, sgk_raw) in rows {
+        let (fb, c1) = filter_json_keys(&fb_raw, FIRMA_KEYS, true);
+        let (fab, c2) = filter_json_keys(&fab_raw, FAALIYET_KEYS, false);
+        let (sgk, c3) = filter_json_keys(&sgk_raw, SGK_KEYS, false);
+        if c1 || c2 || c3 {
+            conn.execute(
+                "UPDATE firms SET firma_bilgileri = ?1, faaliyet_bilgileri = ?2, sgk_iskur_bilgileri = ?3 WHERE id = ?4",
+                params![fb, fab, sgk, id],
+            )?;
+            any_changed = true;
+        }
+    }
+    Ok(any_changed)
+}
+
+pub fn quick_check(conn: &Connection) -> String {
+    conn.query_row("PRAGMA quick_check;", [], |r| r.get::<_, String>(0))
+        .unwrap_or_else(|e| format!("error: {}", e))
 }
 
 pub fn init_db(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         r#"
         PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
+        PRAGMA synchronous = FULL;
         PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
 
@@ -113,8 +252,12 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         "#,
     )?;
 
-    // Safely drop removed legacy columns on existing databases without losing firm records.
-    migrate_drop_legacy_columns(conn)?;
+    // Safely drop removed legacy columns and unused JSON keys without losing active firm data.
+    let dropped = migrate_drop_legacy_columns(conn)?;
+    let cleaned = migrate_clean_json_fields(conn)?;
+    if dropped || cleaned {
+        let _ = conn.execute_batch("VACUUM;");
+    }
 
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM firms", [], |r| r.get(0))?;
     if count == 0 {
@@ -144,8 +287,7 @@ fn seed_sample_data(conn: &Connection) -> Result<()> {
                 "adres": "Beytepe Mh. 5388. Sk. No: 1C/62 Çankaya Ankara",
                 "adres_no": "5280271114",
                 "eposta": "info@oguzatagroup.com",
-                "tel_alan": "555",
-                "tel_no": "8243385",
+                "tel_no": "555 8243385",
                 "tel2": "",
                 "cep1": "05558243385",
                 "eposta2": "",

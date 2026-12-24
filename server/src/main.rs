@@ -1187,6 +1187,12 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
 
     let conn = Connection::open(&db_path).map_err(|e| format!("SQLite açılamadı: {}", e))?;
     db::init_db(&conn).map_err(|e| format!("Şema oluşturulamadı: {}", e))?;
+    let integrity = db::quick_check(&conn);
+    if integrity == "ok" {
+        append_log(&log_path, "DB bütünlük kontrolü (quick_check): OK");
+    } else {
+        append_log(&log_path, &format!("UYARI - DB bütünlük kontrolü: {}", integrity));
+    }
 
     let (events_tx, _) = broadcast::channel::<String>(128);
     let state = Arc::new(AppState {
@@ -1264,6 +1270,62 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
                     .to_string();
                     let _ = sock.send_to(reply.as_bytes(), peer).await;
                 }
+            }
+        });
+
+        let backup_state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Ok(cfg) = backup_state.config.lock().map(|c| c.clone()) {
+                    let backup_dir = cfg.backup_dir_path();
+                    if std::fs::create_dir_all(&backup_dir).is_ok() {
+                        let filename = format!("firma-kayit-oto-{}.db", Utc::now().format("%Y%m%d"));
+                        let target = backup_dir.join(&filename);
+                        if !target.exists() {
+                            let escaped = target.to_string_lossy().replace('\'', "''");
+                            let res = backup_state
+                                .conn
+                                .lock()
+                                .map_err(|_| "db lock error".to_string())
+                                .and_then(|c| {
+                                    c.execute_batch(&format!("VACUUM INTO '{}';", escaped))
+                                        .map_err(|e| e.to_string())
+                                });
+                            match res {
+                                Ok(_) => {
+                                    append_log(
+                                        &cfg.log_path(),
+                                        &format!("Otomatik günlük yedek alındı: {}", target.display()),
+                                    );
+                                    // Rotate: keep latest 30 auto-backup files
+                                    if let Ok(entries) = std::fs::read_dir(&backup_dir) {
+                                        let mut autos: Vec<(String, PathBuf)> = entries
+                                            .flatten()
+                                            .filter_map(|e| {
+                                                let name = e.file_name().to_string_lossy().to_string();
+                                                if name.starts_with("firma-kayit-oto-") && name.ends_with(".db") {
+                                                    Some((name, e.path()))
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                            .collect();
+                                        autos.sort_by(|a, b| a.0.cmp(&b.0));
+                                        while autos.len() > 30 {
+                                            let (_, old_path) = autos.remove(0);
+                                            let _ = std::fs::remove_file(old_path);
+                                        }
+                                    }
+                                }
+                                Err(e) => append_log(
+                                    &cfg.log_path(),
+                                    &format!("Otomatik günlük yedek alınamadı: {}", e),
+                                ),
+                            }
+                        }
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
             }
         });
 
