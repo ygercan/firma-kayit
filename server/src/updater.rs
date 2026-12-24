@@ -157,15 +157,39 @@ fn schedule_replace(exe_path: &Path, staged_path: &Path, service_name: &str) -> 
     ));
     let script_path = exe_dir.join("update-apply.bat");
 
+    let log_path = exe_dir.join("update.log");
+
+    // Uses `ping` instead of `timeout` because `timeout` fails in Session 0 (Windows Service) without stdin.
     let script = format!(
         "@echo off\r\n\
-         timeout /t 2 /nobreak >nul\r\n\
-         sc stop {svc} >nul 2>&1\r\n\
-         timeout /t 3 /nobreak >nul\r\n\
-         copy /Y \"{exe}\" \"{bak}\" >nul 2>&1\r\n\
-         move /Y \"{staged}\" \"{exe}\" >nul 2>&1\r\n\
-         sc start {svc} >nul 2>&1\r\n\
+         set \"LOG={log}\"\r\n\
+         echo [%DATE% %TIME%] Guncelleme basladi >> \"%LOG%\"\r\n\
+         ping -n 3 127.0.0.1 >nul\r\n\
+         sc stop {svc} >> \"%LOG%\" 2>&1\r\n\
+         set /a TRIES=0\r\n\
+         :waitstop\r\n\
+         sc query {svc} | find \"STOPPED\" >nul\r\n\
+         if %errorlevel%==0 goto doreplace\r\n\
+         set /a TRIES+=1\r\n\
+         if %TRIES% GEQ 20 goto doreplace\r\n\
+         ping -n 2 127.0.0.1 >nul\r\n\
+         goto waitstop\r\n\
+         :doreplace\r\n\
+         ping -n 2 127.0.0.1 >nul\r\n\
+         copy /Y \"{exe}\" \"{bak}\" >> \"%LOG%\" 2>&1\r\n\
+         set /a MTRIES=0\r\n\
+         :trymove\r\n\
+         move /Y \"{staged}\" \"{exe}\" >> \"%LOG%\" 2>&1\r\n\
+         if %errorlevel%==0 goto dostart\r\n\
+         set /a MTRIES+=1\r\n\
+         if %MTRIES% GEQ 10 goto dostart\r\n\
+         ping -n 2 127.0.0.1 >nul\r\n\
+         goto trymove\r\n\
+         :dostart\r\n\
+         sc start {svc} >> \"%LOG%\" 2>&1\r\n\
+         echo [%DATE% %TIME%] Guncelleme tamamlandi >> \"%LOG%\"\r\n\
          del \"%~f0\" >nul 2>&1\r\n",
+        log = log_path.to_string_lossy(),
         svc = service_name,
         exe = exe_path.to_string_lossy(),
         bak = bak_path.to_string_lossy(),
@@ -175,8 +199,12 @@ fn schedule_replace(exe_path: &Path, staged_path: &Path, service_name: &str) -> 
     std::fs::write(&script_path, script)
         .map_err(|e| format!("Güncelleme betiği yazılamadı: {}", e))?;
 
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    const DETACHED_PROCESS: u32 = 0x00000008;
     Command::new("cmd.exe")
-        .args(["/C", "start", "", "/MIN", &script_path.to_string_lossy()])
+        .args(["/C", &script_path.to_string_lossy()])
+        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
         .spawn()
         .map_err(|e| format!("Güncelleme betiği başlatılamadı: {}", e))?;
 
