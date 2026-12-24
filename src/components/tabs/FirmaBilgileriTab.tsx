@@ -164,20 +164,26 @@ export const FirmaBilgileriTab: React.FC<Props> = ({ firm, onChange }) => {
             </div>
             <div>
               <label className="field-label">Telefon</label>
-              <div className="flex gap-1.5 min-w-0">
-                <input
-                  className="field-input w-16 shrink-0 font-mono"
-                  placeholder="Alan"
-                  value={fb.tel_alan ?? ""}
-                  onChange={(e) => setFb("tel_alan", e.target.value)}
-                />
-                <input
-                  className="field-input min-w-0 flex-1 font-mono"
-                  placeholder="Numara"
-                  value={fb.tel_no ?? ""}
-                  onChange={(e) => setFb("tel_no", e.target.value)}
-                />
-              </div>
+              <input
+                className="field-input font-mono"
+                placeholder="Örn: 0312 123 45 67"
+                value={
+                  fb.tel_alan
+                    ? `${fb.tel_alan} ${fb.tel_no ?? ""}`.trim()
+                    : fb.tel_no ?? ""
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onChange((prev) => ({
+                    ...prev,
+                    firma_bilgileri: {
+                      ...prev.firma_bilgileri,
+                      tel_alan: "",
+                      tel_no: val,
+                    },
+                  }));
+                }}
+              />
             </div>
           </div>
 
