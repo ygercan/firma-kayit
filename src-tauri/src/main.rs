@@ -177,13 +177,49 @@ async fn open_portal_window(
     }
 
     let parsed_url = url.parse().map_err(|e| format!("Geçersiz URL: {}", e))?;
+    let app_for_popup = app.clone();
+    let parent_label = safe_label.clone();
+    let popup_title = title.clone();
+    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+
     let mut builder = WebviewWindowBuilder::new(&app, safe_label, WebviewUrl::External(parsed_url))
         .title(title)
         .inner_size(1180.0, 780.0)
         .center()
         .background_color(tauri::window::Color(255, 255, 255, 255))
-        .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Allow)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0");
+        .on_new_window(move |popup_url, features| {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static POPUP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+            let seq = POPUP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let popup_label = format!("{}_p{}", parent_label, seq);
+
+            let popup_res = WebviewWindowBuilder::new(
+                &app_for_popup,
+                popup_label,
+                WebviewUrl::External(popup_url),
+            )
+            .window_features(features)
+            .title(&popup_title)
+            .inner_size(1240.0, 820.0)
+            .center()
+            .focused(true)
+            .background_color(tauri::window::Color(255, 255, 255, 255))
+            .user_agent(ua)
+            .build();
+
+            match popup_res {
+                Ok(popup_win) => {
+                    if let Some(parent_win) = app_for_popup.get_webview_window(&parent_label) {
+                        let _ = parent_win.minimize();
+                    }
+                    let _ = popup_win.set_focus();
+                    tauri::webview::NewWindowResponse::Create { window: popup_win }
+                }
+                Err(_) => tauri::webview::NewWindowResponse::Allow,
+            }
+        })
+        .user_agent(ua);
 
     if !init_script.trim().is_empty() {
         builder = builder.initialization_script(&init_script);
