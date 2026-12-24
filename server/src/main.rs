@@ -1,14 +1,17 @@
+mod admin_ui;
+mod config;
 mod db;
 mod models;
 
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
-    response::IntoResponse,
+    response::{Html, IntoResponse},
     routing::{delete, get, post},
     Json, Router,
 };
 use chrono::Utc;
+use config::{append_log, default_config_path, load_or_create_config, read_last_logs, save_config, ServerConfig};
 use models::*;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -18,18 +21,32 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
+use tokio::sync::oneshot;
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
+
+#[cfg(windows)]
+const SERVICE_NAME: &str = "FirmaKayitServer";
 
 struct AppState {
     conn: Mutex<Connection>,
     db_path: PathBuf,
+    config_path: PathBuf,
+    config: Mutex<ServerConfig>,
 }
 
 #[derive(Debug, Deserialize)]
 struct ListQuery {
     q: Option<String>,
     active_only: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateConfigPayload {
+    data_dir: String,
+    backup_dir: String,
+    log_file: String,
+    bind: String,
 }
 
 fn parse_json(raw: String) -> Value {
@@ -41,6 +58,120 @@ fn internal_err<E: std::fmt::Display>(err: E) -> (StatusCode, Json<Value>) {
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(json!({ "error": err.to_string() })),
     )
+}
+
+async fn admin_page() -> Html<&'static str> {
+    Html(admin_ui::ADMIN_HTML)
+}
+
+async fn get_config_api(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let cfg = state.config.lock().map_err(|_| internal_err("config lock error"))?.clone();
+    Ok(Json(json!({
+        "config_path": state.config_path.to_string_lossy(),
+        "active_db_path": state.db_path.to_string_lossy(),
+        "config": cfg,
+    })))
+}
+
+async fn update_config_api(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdateConfigPayload>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let data_dir = payload.data_dir.trim();
+    let backup_dir = payload.backup_dir.trim();
+    let log_file = payload.log_file.trim();
+    let bind = payload.bind.trim();
+
+    if data_dir.is_empty() || bind.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Veri klasörü ve bind adresi zorunludur." })),
+        ));
+    }
+    if bind.parse::<SocketAddr>().is_err() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Geçersiz bind adresi. Örn: 0.0.0.0:8787" })),
+        ));
+    }
+
+    let mut cfg = state.config.lock().map_err(|_| internal_err("config lock error"))?;
+    let old_db = state.db_path.clone();
+    let new_cfg = ServerConfig {
+        bind: bind.to_string(),
+        data_dir: data_dir.to_string(),
+        db_file: cfg.db_file.clone(),
+        backup_dir: if backup_dir.is_empty() {
+            PathBuf::from(data_dir).join("yedekler").to_string_lossy().to_string()
+        } else {
+            backup_dir.to_string()
+        },
+        log_file: if log_file.is_empty() {
+            PathBuf::from(data_dir).join("server.log").to_string_lossy().to_string()
+        } else {
+            log_file.to_string()
+        },
+    };
+
+    new_cfg.ensure_dirs().map_err(internal_err)?;
+
+    let new_db = new_cfg.db_path();
+    let mut migrated = false;
+    if new_db != old_db && !new_db.exists() {
+        let escaped = new_db.to_string_lossy().replace('\'', "''");
+        let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+        conn.execute_batch(&format!("VACUUM INTO '{}';", escaped))
+            .map_err(internal_err)?;
+        migrated = true;
+    }
+
+    save_config(&state.config_path, &new_cfg).map_err(internal_err)?;
+    append_log(
+        &new_cfg.log_path(),
+        &format!("Ayarlar güncellendi (data_dir={}, bind={}, migrated={})", new_cfg.data_dir, new_cfg.bind, migrated),
+    );
+    *cfg = new_cfg.clone();
+
+    let message = if migrated {
+        "Ayarlar kaydedildi ve mevcut veritabanı yeni klasöre kopyalandı. Aktif olması için servisi yeniden başlatın."
+    } else {
+        "Ayarlar kaydedildi. Değişikliğin tam aktif olması için servisi yeniden başlatın."
+    };
+
+    Ok(Json(json!({
+        "ok": true,
+        "migrated": migrated,
+        "message": message,
+        "config": new_cfg,
+    })))
+}
+
+async fn get_logs_api(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let log_path = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .log_path();
+    let lines = read_last_logs(&log_path, 200);
+    Ok(Json(json!({ "log_file": log_path.to_string_lossy(), "lines": lines })))
+}
+
+async fn save_backup_to_disk(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let cfg = state.config.lock().map_err(|_| internal_err("config lock error"))?.clone();
+    let backup_dir = cfg.backup_dir_path();
+    std::fs::create_dir_all(&backup_dir).map_err(internal_err)?;
+    let filename = format!("firma-kayit-yedek-{}.db", Utc::now().format("%Y%m%d-%H%M%S"));
+    let target = backup_dir.join(&filename);
+    let escaped = target.to_string_lossy().replace('\'', "''");
+
+    {
+        let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+        conn.execute_batch(&format!("VACUUM INTO '{}';", escaped))
+            .map_err(internal_err)?;
+    }
+
+    append_log(&cfg.log_path(), &format!("Yedek oluşturuldu: {}", target.display()));
+    Ok(Json(json!({ "ok": true, "path": target.to_string_lossy(), "filename": filename })))
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -682,22 +813,23 @@ async fn backup_db(State(state): State<Arc<AppState>>) -> Result<impl IntoRespon
     ))
 }
 
-#[tokio::main]
-async fn main() {
-    let db_path = std::env::var("FIRMA_DB_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("data/firma-kayit.db"));
+fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), String> {
+    let config_path = default_config_path();
+    let cfg = load_or_create_config(&config_path);
+    cfg.ensure_dirs().map_err(|e| format!("Klasör oluşturulamadı: {}", e))?;
 
-    if let Some(parent) = db_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
+    let db_path = cfg.db_path();
+    let log_path = cfg.log_path();
+    let bind = cfg.bind.clone();
 
-    let conn = Connection::open(&db_path).expect("SQLite veritabanı açılamadı");
-    db::init_db(&conn).expect("Veritabanı şeması oluşturulamadı");
+    let conn = Connection::open(&db_path).map_err(|e| format!("SQLite açılamadı: {}", e))?;
+    db::init_db(&conn).map_err(|e| format!("Şema oluşturulamadı: {}", e))?;
 
     let state = Arc::new(AppState {
         conn: Mutex::new(conn),
         db_path: db_path.clone(),
+        config_path,
+        config: Mutex::new(cfg),
     });
 
     let cors = CorsLayer::new()
@@ -706,9 +838,14 @@ async fn main() {
         .allow_headers(Any);
 
     let app = Router::new()
+        .route("/", get(admin_page))
+        .route("/admin", get(admin_page))
+        .route("/api/config", get(get_config_api).put(update_config_api))
+        .route("/api/logs", get(get_logs_api))
         .route("/api/health", get(health))
         .route("/api/stats", get(get_stats))
         .route("/api/backup", get(backup_db))
+        .route("/api/backup/save", post(save_backup_to_disk))
         .route("/api/firms", get(list_firms).post(create_firm))
         .route("/api/firms/:id", get(get_firm).put(update_firm).delete(delete_firm))
         .route("/api/firms/:id/branches", post(add_branch))
@@ -722,10 +859,321 @@ async fn main() {
         .layer(cors)
         .with_state(state);
 
-    let bind = std::env::var("FIRMA_BIND").unwrap_or_else(|_| "0.0.0.0:8787".to_string());
-    let addr: SocketAddr = bind.parse().expect("Geçersiz FIRMA_BIND adresi");
-    println!("firma-server çalışıyor: http://{} (DB: {})", addr, db_path.display());
+    let addr: SocketAddr = bind
+        .parse()
+        .map_err(|e| format!("Geçersiz bind adresi '{}': {}", bind, e))?;
 
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    rt.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .map_err(|e| format!("Port açılamadı ({}): {}", addr, e))?;
+        append_log(
+            &log_path,
+            &format!(
+                "firma-server v{} başlatıldı: http://{} (DB: {})",
+                env!("CARGO_PKG_VERSION"),
+                addr,
+                db_path.display()
+            ),
+        );
+
+        let server = axum::serve(listener, app);
+        if let Some(rx) = shutdown_rx {
+            server
+                .with_graceful_shutdown(async {
+                    let _ = rx.await;
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+        } else {
+            server.await.map_err(|e| e.to_string())?;
+        }
+        append_log(&log_path, "firma-server durduruldu.");
+        Ok::<(), String>(())
+    })
+}
+
+#[cfg(windows)]
+mod win_svc {
+    use super::*;
+    use std::ffi::OsString;
+    use std::process::Command;
+    use std::sync::Mutex as StdMutex;
+    use std::time::Duration;
+    use windows_service::{
+        define_windows_service,
+        service::{
+            ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
+            ServiceType,
+        },
+        service_control_handler::{self, ServiceControlHandlerResult},
+        service_dispatcher,
+    };
+
+    static SHUTDOWN_TX: StdMutex<Option<oneshot::Sender<()>>> = StdMutex::new(None);
+
+    define_windows_service!(ffi_service_main, service_main);
+
+    fn service_main(_args: Vec<OsString>) {
+        let (tx, rx) = oneshot::channel::<()>();
+        if let Ok(mut guard) = SHUTDOWN_TX.lock() {
+            *guard = Some(tx);
+        }
+
+        let event_handler = move |control_event| -> ServiceControlHandlerResult {
+            match control_event {
+                ServiceControl::Stop | ServiceControl::Shutdown => {
+                    if let Ok(mut guard) = SHUTDOWN_TX.lock() {
+                        if let Some(sender) = guard.take() {
+                            let _ = sender.send(());
+                        }
+                    }
+                    ServiceControlHandlerResult::NoError
+                }
+                ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+                _ => ServiceControlHandlerResult::NotImplemented,
+            }
+        };
+
+        let status_handle = match service_control_handler::register(SERVICE_NAME, event_handler) {
+            Ok(h) => h,
+            Err(_) => return,
+        };
+
+        let _ = status_handle.set_service_status(ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: ServiceState::Running,
+            controls_accepted: ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+            exit_code: ServiceExitCode::Win32(0),
+            checkpoint: 0,
+            wait_hint: Duration::default(),
+            process_id: None,
+        });
+
+        let exit_code = match run_http_server(Some(rx)) {
+            Ok(_) => 0,
+            Err(e) => {
+                let log_path = load_or_create_config(&default_config_path()).log_path();
+                append_log(&log_path, &format!("SERVİS HATASI: {}", e));
+                1
+            }
+        };
+
+        let _ = status_handle.set_service_status(ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: ServiceState::Stopped,
+            controls_accepted: ServiceControlAccept::empty(),
+            exit_code: ServiceExitCode::Win32(exit_code),
+            checkpoint: 0,
+            wait_hint: Duration::default(),
+            process_id: None,
+        });
+    }
+
+    pub fn run_dispatcher() -> Result<(), String> {
+        service_dispatcher::start(SERVICE_NAME, ffi_service_main)
+            .map_err(|e| format!("Windows servisi başlatılamadı: {}", e))
+    }
+
+    pub fn install_service(data_dir: Option<String>, port: Option<String>) -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let config_path = default_config_path();
+        let bind = match port {
+            Some(p) => format!("0.0.0.0:{}", p.trim()),
+            None => "0.0.0.0:8787".to_string(),
+        };
+        let dir = match data_dir {
+            Some(d) if !d.trim().is_empty() => PathBuf::from(d.trim()),
+            _ => config::default_data_dir(),
+        };
+
+        let cfg = ServerConfig::from_data_dir(&dir, bind);
+        cfg.ensure_dirs().map_err(|e| format!("Veri klasörü oluşturulamadı: {}", e))?;
+        save_config(&config_path, &cfg).map_err(|e| format!("config.json yazılamadı: {}", e))?;
+
+        let bin_path = format!("\"{}\" --service", exe.to_string_lossy());
+        let create = Command::new("sc.exe")
+            .args([
+                "create",
+                SERVICE_NAME,
+                "binPath=",
+                &bin_path,
+                "start=",
+                "auto",
+                "DisplayName=",
+                "Firma Kayit Sistemi Sunucusu",
+            ])
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !create.success() {
+            println!("Not: Servis zaten kurulu olabilir, güncelleniyor...");
+            let _ = Command::new("sc.exe")
+                .args(["config", SERVICE_NAME, "binPath=", &bin_path, "start=", "auto"])
+                .status();
+        }
+
+        let _ = Command::new("sc.exe")
+            .args([
+                "description",
+                SERVICE_NAME,
+                "Ofis ici coklu kullanici Firma Kayit Sistemi arka plan sunucusu",
+            ])
+            .status();
+
+        // Otomatik kurtarma (çökerse yeniden başlat)
+        let _ = Command::new("sc.exe")
+            .args(["failure", SERVICE_NAME, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000"])
+            .status();
+
+        // Firewall kuralı
+        let port_num = cfg.bind.split(':').last().unwrap_or("8787");
+        let _ = Command::new("netsh")
+            .args([
+                "advfirewall",
+                "firewall",
+                "add",
+                "rule",
+                "name=FirmaKayitServer",
+                "dir=in",
+                "action=allow",
+                "protocol=TCP",
+                &format!("localport={}", port_num),
+            ])
+            .status();
+
+        let _ = Command::new("sc.exe").args(["start", SERVICE_NAME]).status();
+
+        println!();
+        println!("Kurulum tamamlandı!");
+        println!("  Servis Adı   : {}", SERVICE_NAME);
+        println!("  Veri Klasörü : {}", cfg.data_dir);
+        println!("  Yedek Klasörü: {}", cfg.backup_dir);
+        println!("  Yönetim Panel: http://localhost:{}", port_num);
+        Ok(())
+    }
+
+    pub fn uninstall_service() -> Result<(), String> {
+        let _ = Command::new("sc.exe").args(["stop", SERVICE_NAME]).status();
+        let status = Command::new("sc.exe")
+            .args(["delete", SERVICE_NAME])
+            .status()
+            .map_err(|e| e.to_string())?;
+        let _ = Command::new("netsh")
+            .args(["advfirewall", "firewall", "delete", "rule", "name=FirmaKayitServer"])
+            .status();
+        if status.success() {
+            println!("Servis kaldırıldı (veritabanı dosyalarınız korundu).");
+        } else {
+            println!("Servis kaldırılırken uyarı oluştu (zaten kaldırılmış olabilir).");
+        }
+        Ok(())
+    }
+
+    pub fn service_cmd(action: &str) -> Result<(), String> {
+        let status = Command::new("sc.exe")
+            .args([action, SERVICE_NAME])
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err(format!("sc.exe {} komutu başarısız oldu.", action));
+        }
+        Ok(())
+    }
+}
+
+fn parse_arg_value(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2)
+        .find(|w| w[0] == flag)
+        .map(|w| w[1].clone())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+
+    if args.len() > 1 {
+        match args[1].as_str() {
+            "--service" => {
+                #[cfg(windows)]
+                {
+                    if let Err(e) = win_svc::run_dispatcher() {
+                        eprintln!("{}", e);
+                        std::process::exit(1);
+                    }
+                    return;
+                }
+                #[cfg(not(windows))]
+                {
+                    if let Err(e) = run_http_server(None) {
+                        eprintln!("HATA: {}", e);
+                        std::process::exit(1);
+                    }
+                    return;
+                }
+            }
+            "install" => {
+                #[cfg(windows)]
+                {
+                    let data_dir = parse_arg_value(&args, "--data-dir");
+                    let port = parse_arg_value(&args, "--port");
+                    if let Err(e) = win_svc::install_service(data_dir, port) {
+                        eprintln!("HATA: {}", e);
+                        std::process::exit(1);
+                    }
+                    return;
+                }
+                #[cfg(not(windows))]
+                {
+                    eprintln!("'install' komutu Windows servisi içindir.");
+                    return;
+                }
+            }
+            "uninstall" => {
+                #[cfg(windows)]
+                {
+                    if let Err(e) = win_svc::uninstall_service() {
+                        eprintln!("HATA: {}", e);
+                        std::process::exit(1);
+                    }
+                    return;
+                }
+                #[cfg(not(windows))]
+                {
+                    eprintln!("'uninstall' komutu Windows servisi içindir.");
+                    return;
+                }
+            }
+            "start" | "stop" | "query" | "status" => {
+                #[cfg(windows)]
+                {
+                    let cmd = if args[1] == "status" { "query" } else { &args[1] };
+                    if let Err(e) = win_svc::service_cmd(cmd) {
+                        eprintln!("HATA: {}", e);
+                        std::process::exit(1);
+                    }
+                    return;
+                }
+                #[cfg(not(windows))]
+                {
+                    eprintln!("Servis kontrol komutları Windows içindir.");
+                    return;
+                }
+            }
+            "--help" | "-h" => {
+                println!("Firma Kayıt Sunucusu v{}", env!("CARGO_PKG_VERSION"));
+                println!("Kullanım:");
+                println!("  firma-server                                   Konsol modunda çalıştır");
+                println!("  firma-server install --data-dir YOL --port NO  Windows Servisi olarak kur");
+                println!("  firma-server uninstall                         Windows Servisini kaldır");
+                println!("  firma-server start | stop | status             Servisi yönet");
+                return;
+            }
+            _ => {}
+        }
+    }
+
+    if let Err(e) = run_http_server(None) {
+        eprintln!("HATA: {}", e);
+        std::process::exit(1);
+    }
 }

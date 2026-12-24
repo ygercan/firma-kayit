@@ -43,12 +43,15 @@ jobs:
         run: |
           mkdir -p out
           cp "${{ matrix.artifact_path }}" "out/${{ matrix.output_name }}"
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            cp server/windows/*.bat out/
+          fi
 
       - name: Upload server artifact
         uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.os }}
-          path: out/${{ matrix.output_name }}
+          path: out/*
 
   build-client:
     name: Build Tauri Client (Windows)
