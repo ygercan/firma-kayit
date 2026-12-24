@@ -113,7 +113,7 @@ export const PORTALS: PortalDefinition[] = [
     category: "SGK",
     logoText: "V2",
     accentClass: "from-cyan-600 to-teal-700",
-    url: "https://ebildirgev2.sgk.gov.tr/",
+    url: "https://ebildirge.sgk.gov.tr/EBildirgeV2",
     description: "Yeni nesil e-Bildirge V2",
     fields: {
       kullanici_adi: {
