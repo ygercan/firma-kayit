@@ -81,14 +81,17 @@ export const FirmaBilgileriTab: React.FC<Props> = ({ firm, onChange }) => {
             </div>
 
             <div className="pt-1 text-[12px]">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-purple-700">
+              <label
+                className="inline-flex items-center gap-1.5 cursor-pointer font-medium"
+                style={{ color: "var(--lg-accent)" }}
+              >
                 <input
                   type="checkbox"
                   checked={firm.aktif}
                   onChange={(e) =>
                     onChange((p) => ({ ...p, aktif: e.target.checked }))
                   }
-                  className="rounded border-slate-300 text-purple-600"
+                  className="rounded border-slate-300"
                 />
                 Aktif
               </label>
@@ -98,8 +101,8 @@ export const FirmaBilgileriTab: React.FC<Props> = ({ firm, onChange }) => {
 
         <div className="section-card">
           <div className="section-title">Vergi Dairesi Bilgileri</div>
-          <div className="grid grid-cols-12 gap-2">
-            <div className="col-span-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
               <label className="field-label">Vergi Dairesi</label>
               <input
                 className="field-input"
@@ -107,7 +110,7 @@ export const FirmaBilgileriTab: React.FC<Props> = ({ firm, onChange }) => {
                 onChange={(e) => setFb("vergi_dairesi", e.target.value)}
               />
             </div>
-            <div className="col-span-2">
+            <div>
               <label className="field-label">V.D. Kodu</label>
               <input
                 className="field-input font-mono"
@@ -115,7 +118,7 @@ export const FirmaBilgileriTab: React.FC<Props> = ({ firm, onChange }) => {
                 onChange={(e) => setFb("vd_kodu", e.target.value)}
               />
             </div>
-            <div className="col-span-3">
+            <div>
               <label className="field-label">Vergi Numarası</label>
               <input
                 className="field-input font-mono"
@@ -125,7 +128,7 @@ export const FirmaBilgileriTab: React.FC<Props> = ({ firm, onChange }) => {
                 }
               />
             </div>
-            <div className="col-span-2">
+            <div>
               <label className="field-label">Şahıs T.C. No</label>
               <input
                 className="field-input font-mono"

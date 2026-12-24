@@ -5,15 +5,23 @@ import {
   Database,
   Download,
   Lock,
+  Minus,
+  Moon,
+  PanelLeft,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   RefreshCw,
   Save,
   Search,
   Server,
+  Square,
+  Sun,
   Trash2,
   X,
 } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { api, getServerUrl, setServerUrl } from "./lib/api";
 import { checkForAppUpdate, installAndRelaunch, isTauriRuntime } from "./lib/updater";
@@ -45,6 +53,9 @@ type TabId =
   | "hizli_giris";
 
 type StatusFilter = "all" | "active" | "passive";
+type ThemeMode = "light" | "dark";
+
+const THEME_STORAGE_KEY = "firma_kayit_theme";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "firma", label: "Firma Bilgileri" },
@@ -90,12 +101,43 @@ export default function App() {
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
 
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerPinned, setDrawerPinned] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
   const showToast = useCallback((type: "ok" | "err", text: string) => {
     setToast({ type, text });
     window.setTimeout(() => {
       setToast((prev) => (prev?.text === text ? null : prev));
     }, 3500);
   }, []);
+
+  const handleWinAction = async (action: "min" | "max" | "close") => {
+    if (!isTauriRuntime()) return;
+    try {
+      const win = getCurrentWindow();
+      if (action === "min") await win.minimize();
+      else if (action === "max") await win.toggleMaximize();
+      else await win.close();
+    } catch {
+      // ignore outside native window
+    }
+  };
 
   const runUpdateCheck = useCallback(
     async (silent = false) => {
@@ -254,7 +296,10 @@ export default function App() {
   };
 
   const selectFirm = async (id: string) => {
-    if (id === selectedId) return;
+    if (id === selectedId) {
+      if (!drawerPinned) setDrawerOpen(false);
+      return;
+    }
     if (
       dirty &&
       !window.confirm("Kaydedilmemiş değişiklikler var. Yine de başka firmaya geçilsin mi?")
@@ -268,6 +313,7 @@ export default function App() {
       setDirty(false);
       setEditMode(false);
       setAddingBranch(false);
+      if (!drawerPinned) setDrawerOpen(false);
     } catch (err: any) {
       showToast("err", err.message);
     }
@@ -298,6 +344,7 @@ export default function App() {
     setActiveTab("firma");
     setDirty(false);
     setEditMode(false);
+    if (!drawerPinned) setDrawerOpen(false);
     showToast("ok", `Yeni firma oluşturuldu: ${created.tanitici_ad}`);
   };
 
@@ -340,6 +387,7 @@ export default function App() {
       setFirm(null);
       setDirty(false);
       setEditMode(false);
+      setDrawerOpen(true);
       await loadListAndStats(query);
     } catch (err: any) {
       showToast("err", err.message);
@@ -348,6 +396,15 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setDrawerOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === "Escape" && drawerOpen && !drawerPinned && !newFirmOpen && !settingsOpen) {
+        setDrawerOpen(false);
+        return;
+      }
       if (e.key === "F10" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s")) {
         if (firm && editMode) {
           e.preventDefault();
@@ -357,7 +414,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editMode, firm, handleSave]);
+  }, [drawerOpen, drawerPinned, editMode, firm, handleSave, newFirmOpen, settingsOpen]);
 
   const updateFirm = (updater: (prev: FirmDetail) => FirmDetail) => {
     setFirm((prev) => updater(prev ?? createEmptyFirm()));
@@ -390,77 +447,278 @@ export default function App() {
     setFirm(null);
     setDirty(false);
     setRemoteConflict(false);
+    setDrawerOpen(true);
     await loadListAndStats("");
     showToast("ok", `Sunucu güncellendi: ${cleaned}`);
   };
 
-  return (
-    <div className="flex h-screen flex-col bg-slate-100 text-slate-900">
-      {/* Üst Başlık Çubuğu */}
-      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-slate-300 bg-white px-3.5 shadow-sm">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-700 text-white">
-            <Database className="h-4 w-4" />
-          </div>
-          <div className="flex items-baseline gap-2">
-            <h1 className="text-[14px] font-bold text-slate-800">
-              Firma Kayıt Sistemi
-            </h1>
-            <span className="hidden sm:inline text-[11px] text-slate-400">
-              v0.8.3 • Ofis İçi
+  const firmListContent = (
+    <div className="flex h-full flex-col">
+      <div className="border-b p-3 space-y-2.5" style={{ borderColor: "var(--lg-border-subtle)" }}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--lg-text-muted)" }}>
+              Firmalar
+            </h2>
+            <span
+              className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+              style={{
+                background: "var(--lg-accent-soft)",
+                color: "var(--lg-accent)",
+              }}
+            >
+              {filteredFirms.length}
             </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setDrawerPinned((p) => !p)}
+              className={`glass-btn p-1.5 ${drawerPinned ? "text-blue-600" : ""}`}
+              title={drawerPinned ? "Sabitlemeyi Kaldır" : "Çekmeceyi Sabitle"}
+            >
+              {drawerPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewFirmOpen(true)}
+              className="glass-primary flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Yeni
+            </button>
+            {!drawerPinned && (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="glass-btn p-1.5"
+                title="Kapat (Esc)"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+            style={{ color: "var(--lg-text-soft)" }}
+          />
+          <input
+            className="field-input py-1.5 pl-8 pr-2.5"
+            placeholder="Firma, VKN veya TCKN ara... (Ctrl+K)"
+            value={query}
+            onChange={(e) => handleSearch(e.target.value)}
+          />
+        </div>
+
+        <div className="glass-dock w-full grid grid-cols-3 text-[11px]">
+          {(
+            [
+              ["all", "Tümü"],
+              ["active", "Aktif"],
+              ["passive", "Pasif"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setStatusFilter(key)}
+              className={`rounded-full py-1 font-medium transition ${
+                statusFilter === key ? "glass-pill-active" : ""
+              }`}
+              style={statusFilter === key ? undefined : { color: "var(--lg-text-muted)" }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+        {filteredFirms.length === 0 ? (
+          <div className="p-6 text-center text-[12px]" style={{ color: "var(--lg-text-soft)" }}>
+            {query ? "Aramanıza uygun firma bulunamadı." : "Henüz kayıtlı firma yok."}
+          </div>
+        ) : (
+          filteredFirms.map((f) => {
+            const isSel = f.id === selectedId;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => selectFirm(f.id)}
+                className="w-full text-left px-3 py-2.5 rounded-xl transition border"
+                style={{
+                  background: isSel ? "var(--lg-accent-soft)" : "var(--lg-surface-soft)",
+                  borderColor: isSel ? "var(--lg-accent-border)" : "var(--lg-border-subtle)",
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span
+                    className="text-[12px] font-semibold leading-snug break-words"
+                    style={{ color: isSel ? "var(--lg-accent)" : "var(--lg-text)" }}
+                  >
+                    {f.tanitici_ad}
+                  </span>
+                  {!f.aktif && (
+                    <span
+                      className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+                      style={{
+                        background: "var(--lg-surface-hover)",
+                        color: "var(--lg-text-soft)",
+                      }}
+                    >
+                      Pasif
+                    </span>
+                  )}
+                </div>
+                {(f.unvan_ad || f.unvan_soyad) && (
+                  <div className="mt-0.5 truncate text-[11px]" style={{ color: "var(--lg-text-soft)" }}>
+                    {f.unvan_ad} {f.unvan_soyad}
+                  </div>
+                )}
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                  {(f.vkn || f.tckn) && (
+                    <span
+                      className="font-mono px-1.5 py-0.5 rounded-md"
+                      style={{
+                        background: "var(--lg-surface-hover)",
+                        color: "var(--lg-text-muted)",
+                      }}
+                    >
+                      {f.vkn || f.tckn}
+                    </span>
+                  )}
+                  <span
+                    className="rounded-md px-1.5 py-0.5"
+                    style={{
+                      background: "var(--lg-surface-hover)",
+                      color: "var(--lg-text-muted)",
+                    }}
+                  >
+                    {f.defter_turu === "İşletme Defteri" ? "İşletme" : "Bilanço"}
+                  </span>
+                  {f.e_defter && (
+                    <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-emerald-700 dark:text-emerald-300 font-medium">
+                      E-Defter
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="glass-shell flex h-screen flex-col overflow-hidden">
+      {/* Çerçevesiz Liquid Glass Üst Başlık & Araç Çubuğu */}
+      <header
+        className="glass-bar flex h-12 shrink-0 items-center justify-between gap-2 px-3 select-none"
+        data-tauri-drag-region
+      >
+        <div className="flex items-center gap-2 min-w-0" data-tauri-drag-region>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((prev) => !prev)}
+            className="glass-btn flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-semibold"
+            title="Firmalar Çekmecesini Aç / Kapat (Ctrl+K)"
+          >
+            <PanelLeft className="h-3.5 w-3.5" style={{ color: "var(--lg-accent)" }} />
+            <span className="hidden sm:inline">Firmalar</span>
+            <span
+              className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+              style={{
+                background: "var(--lg-accent-soft)",
+                color: "var(--lg-accent)",
+              }}
+            >
+              {firms.length}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2 ml-1 min-w-0" data-tauri-drag-region>
+            <div
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white"
+              style={{
+                background: "var(--lg-accent)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35)",
+              }}
+              data-tauri-drag-region
+            >
+              <Database className="h-4 w-4" />
+            </div>
+            <div className="flex items-baseline gap-2 min-w-0" data-tauri-drag-region>
+              <h1 className="truncate text-[13.5px] font-bold" data-tauri-drag-region>
+                Firma Kayıt Sistemi
+              </h1>
+              <span
+                className="hidden md:inline text-[11px]"
+                style={{ color: "var(--lg-text-soft)" }}
+                data-tauri-drag-region
+              >
+                v0.8.3 • Ofis İçi
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
           {availableUpdate ? (
             <button
               type="button"
               onClick={handleInstallUpdate}
               disabled={installingUpdate}
-              className="flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-emerald-700 shadow-sm disabled:opacity-70"
+              className="flex items-center gap-1 rounded-[10px] bg-emerald-600 px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-emerald-700 shadow-sm disabled:opacity-70"
             >
               <ArrowUpCircle className="h-3.5 w-3.5" />
               {installingUpdate
                 ? updateProgress !== null
-                  ? `İndiriliyor %${updateProgress}`
-                  : "Güncelleniyor..."
-                : `v${availableUpdate.version} Güncelle`}
+                  ? `%${updateProgress}`
+                  : "..."
+                : `v${availableUpdate.version}`}
             </button>
           ) : (
             <button
               type="button"
               onClick={() => runUpdateCheck(false)}
               disabled={checkingUpdate}
-              className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[12px] hover:bg-slate-50 disabled:opacity-60"
+              className="glass-btn flex items-center gap-1 px-2 py-1.5 text-[11.5px]"
               title="Güncellemeleri Kontrol Et"
             >
-              <ArrowUpCircle className="h-3.5 w-3.5 text-slate-500" />
-              <span className="hidden md:inline">
+              <ArrowUpCircle className="h-3.5 w-3.5" style={{ color: "var(--lg-text-soft)" }} />
+              <span className="hidden lg:inline">
                 {checkingUpdate ? "Kontrol..." : "Güncelleme"}
               </span>
             </button>
           )}
+
           <button
             type="button"
             onClick={() => loadListAndStats(query)}
-            className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[12px] hover:bg-slate-50"
+            className="glass-btn p-1.5"
             title="Listeyi Yenile"
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
+
           <a
             href={api.backupUrl()}
-            className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[12px] hover:bg-slate-50"
+            className="glass-btn flex items-center gap-1 px-2 py-1.5 text-[11.5px]"
             title="Veritabanı Yedeği İndir"
           >
             <Download className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Yedek</span>
+            <span className="hidden lg:inline">Yedek</span>
           </a>
+
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="flex items-center gap-1.5 rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-[12px] hover:bg-slate-100"
+            className="glass-btn flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px]"
             title={
               liveSync
                 ? "Sunucu bağlı (Canlı Senkron Aktif)"
@@ -479,318 +737,300 @@ export default function App() {
                   : "bg-amber-400"
               }`}
             />
-            <span className="hidden sm:inline">
+            <span className="hidden xl:inline">
               {liveSync ? "Canlı" : "Sunucu"}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            className="glass-btn p-1.5"
+            title={theme === "light" ? "Füme Gece Temasına Geç" : "Buzlu Açık Temaya Geç"}
+          >
+            {theme === "light" ? (
+              <Moon className="h-3.5 w-3.5" />
+            ) : (
+              <Sun className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          {isTauriRuntime() && (
+            <div
+              className="ml-1 flex items-center gap-0.5 pl-1.5 border-l"
+              style={{ borderColor: "var(--lg-border-subtle)" }}
+            >
+              <button
+                type="button"
+                onClick={() => handleWinAction("min")}
+                className="win-ctrl"
+                title="Küçült"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleWinAction("max")}
+                className="win-ctrl"
+                title="Büyüt / Geri Yükle"
+              >
+                <Square className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleWinAction("close")}
+                className="win-ctrl win-ctrl-close"
+                title="Kapat"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Ana İki Bölmeli Ekran */}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* SOL PANEL: Firma Listesi */}
-        <aside className="flex w-72 lg:w-80 xl:w-[340px] shrink-0 flex-col border-r border-slate-300 bg-white">
-          <div className="border-b border-slate-200 p-2.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-[12px] font-bold uppercase tracking-wide text-slate-600">
-                  Firmalar
-                </h2>
-                <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                  {filteredFirms.length}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNewFirmOpen(true)}
-                className="flex items-center gap-1 rounded bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 shadow-sm"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Yeni Firma
-              </button>
-            </div>
+      {/* Ana İçerik + Kayan / Sabitlenebilir Firma Çekmecesi */}
+      <div className="relative flex flex-1 min-h-0 overflow-hidden">
+        {/* Sabitlenmiş (Pinned) Çekmece */}
+        {drawerOpen && drawerPinned && (
+          <aside className="glass-drawer w-80 shrink-0 h-full overflow-hidden">
+            {firmListContent}
+          </aside>
+        )}
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                className="w-full rounded border border-slate-300 bg-slate-50 py-1.5 pl-8 pr-2.5 text-[12px] outline-none focus:border-blue-600 focus:bg-white"
-                placeholder="Firma, VKN veya TCKN ara..."
-                value={query}
-                onChange={(e) => handleSearch(e.target.value)}
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5 text-[11px]">
-              {(
-                [
-                  ["all", "Tümü"],
-                  ["active", "Aktif"],
-                  ["passive", "Pasif"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setStatusFilter(key)}
-                  className={`rounded py-0.5 font-medium transition ${
-                    statusFilter === key
-                      ? "bg-white text-blue-700 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+        {/* Kayan (Slide-Over) Çekmece */}
+        {drawerOpen && !drawerPinned && (
+          <div className="absolute inset-0 z-30 flex">
+            <aside className="glass-drawer relative z-10 w-80 max-w-[85vw] h-full overflow-hidden">
+              {firmListContent}
+            </aside>
+            <div
+              className="glass-backdrop flex-1"
+              onClick={() => setDrawerOpen(false)}
+            />
           </div>
+        )}
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-            {filteredFirms.length === 0 ? (
-              <div className="p-6 text-center text-[12px] text-slate-400">
-                {query ? "Aramanıza uygun firma bulunamadı." : "Henüz kayıtlı firma yok."}
-              </div>
-            ) : (
-              filteredFirms.map((f) => {
-                const isSel = f.id === selectedId;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => selectFirm(f.id)}
-                    className={`w-full text-left px-3 py-2.5 transition border-l-4 ${
-                      isSel
-                        ? "border-l-blue-700 bg-blue-50/90"
-                        : "border-l-transparent hover:bg-slate-50"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span
-                        className={`text-[12px] font-semibold leading-snug break-words ${
-                          isSel ? "text-blue-900" : "text-slate-800"
-                        }`}
-                      >
-                        {f.tanitici_ad}
-                      </span>
-                      {!f.aktif && (
-                        <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                          Pasif
-                        </span>
-                      )}
-                    </div>
-                    {(f.unvan_ad || f.unvan_soyad) && (
-                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
-                        {f.unvan_ad} {f.unvan_soyad}
-                      </div>
-                    )}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-                      {(f.vkn || f.tckn) && (
-                        <span className="font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
-                          {f.vkn || f.tckn}
-                        </span>
-                      )}
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
-                        {f.defter_turu === "İşletme Defteri" ? "İşletme" : "Bilanço"}
-                      </span>
-                      {f.e_defter && (
-                        <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-emerald-700 font-medium">
-                          E-Defter
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </aside>
-
-        {/* SAĞ PANEL: Seçili Firma Bilgileri */}
-        <section className="flex flex-1 min-w-0 flex-col bg-slate-100">
+        {/* Ana Firma Çalışma Alanı */}
+        <section className="flex flex-1 min-w-0 flex-col overflow-hidden">
           {!firm ? (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white border border-slate-200 shadow-sm text-slate-400 mb-3">
-                <Building2 className="h-7 w-7" />
+              <div className="glass-card flex h-16 w-16 items-center justify-center mb-4">
+                <Building2 className="h-8 w-8" style={{ color: "var(--lg-accent)" }} />
               </div>
-              <h2 className="text-[15px] font-semibold text-slate-700">
+              <h2 className="text-[16px] font-semibold">
                 Bir firma seçin
               </h2>
-              <p className="mt-1 max-w-sm text-[12px] text-slate-500">
-                Bilgilerini görüntülemek veya düzenlemek için soldaki listeden bir firmaya
-                tıklayın ya da yeni bir firma kaydı oluşturun.
+              <p className="mt-1 max-w-sm text-[12px]" style={{ color: "var(--lg-text-soft)" }}>
+                Sol üstteki <strong>Firmalar</strong> butonuna veya <strong>Ctrl+K</strong> tuşuna basarak listeden bir firma seçebilir ya da yeni firma oluşturabilirsiniz.
               </p>
-              <button
-                type="button"
-                onClick={() => setNewFirmOpen(true)}
-                className="mt-4 flex items-center gap-1.5 rounded bg-blue-700 px-4 py-2 text-[12px] font-semibold text-white hover:bg-blue-800 shadow-sm"
-              >
-                <Plus className="h-4 w-4" />
-                Yeni Firma Oluştur
-              </button>
+              <div className="mt-4 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="glass-btn flex items-center gap-1.5 px-4 py-2 text-[12px] font-semibold"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                  Firmalar Listesi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewFirmOpen(true)}
+                  className="glass-primary flex items-center gap-1.5 px-4 py-2 text-[12px] font-semibold"
+                >
+                  <Plus className="h-4 w-4" />
+                  Yeni Firma
+                </button>
+              </div>
             </div>
           ) : (
             <>
               {/* Firma Üst Kartı */}
-              <div className="shrink-0 border-b border-slate-300 bg-white px-4 py-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h2 className="truncate text-[15px] font-bold text-slate-900">
-                        {firm.tanitici_ad}
-                      </h2>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          firm.aktif
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-200 text-slate-600"
-                        }`}
-                      >
-                        {firm.aktif ? "Aktif" : "Pasif"}
-                      </span>
-                      {!editMode ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                          <Lock className="h-2.5 w-2.5" />
-                          Salt Okunur
-                        </span>
-                      ) : dirty ? (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                          Kaydedilmedi
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
-                          Düzeltme Modu
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                      <span>
-                        {firm.unvan_ad} {firm.unvan_soyad}
-                      </span>
-                      {firm.vkn && <span className="font-mono">VKN: {firm.vkn}</span>}
-                      {firm.tckn && <span className="font-mono">TCKN: {firm.tckn}</span>}
-                      <span>v{firm.version}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {!editMode ? (
-                      <button
-                        type="button"
-                        onClick={() => setEditMode(true)}
-                        className="flex items-center gap-1 rounded bg-amber-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-amber-700 transition"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Düzelt
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={handleCancelEdit}
-                          disabled={saving}
-                          className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          Vazgeç
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleSave}
-                          disabled={saving}
-                          className={`flex items-center gap-1 rounded px-3 py-1.5 text-[12px] font-semibold text-white transition ${
-                            dirty
-                              ? "bg-blue-700 hover:bg-blue-800 ring-2 ring-blue-300"
-                              : "bg-blue-600 hover:bg-blue-700"
+              <div className="px-3.5 pt-3 shrink-0">
+                <div className="glass-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="truncate text-[15px] font-bold">
+                          {firm.tanitici_ad}
+                        </h2>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            firm.aktif
+                              ? "bg-emerald-500/15 text-emerald-700 border border-emerald-500/25"
+                              : "bg-slate-500/15 text-slate-600 border border-slate-500/25"
                           }`}
                         >
-                          <Save className="h-3.5 w-3.5" />
-                          {saving ? "Kaydediliyor..." : "Kaydet (F10)"}
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleDelete}
-                      className="flex items-center gap-1 rounded border border-red-200 bg-white px-2.5 py-1.5 text-[12px] font-medium text-red-700 hover:bg-red-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Sil
-                    </button>
-                  </div>
-                </div>
-
-                {/* Şube Şeridi */}
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="font-semibold text-slate-500 mr-1">Şubeler:</span>
-                  {firm.branches.map((b) => (
-                    <span
-                      key={b.id}
-                      className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-900"
-                    >
-                      {b.kod} - {b.ad}
-                      {editMode && firm.branches.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.deleteBranch(firm.id, b.id);
-                            await refreshCurrentFirm();
-                          }}
-                          className="text-red-500 hover:text-red-700"
-                          title="Şubeyi Sil"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      )}
-                    </span>
-                  ))}
-                  {editMode &&
-                    (addingBranch ? (
-                      <form
-                        onSubmit={handleAddBranch}
-                        className="inline-flex items-center gap-1"
+                          {firm.aktif ? "Aktif" : "Pasif"}
+                        </span>
+                        {!editMode ? (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold border"
+                            style={{
+                              background: "var(--lg-surface-soft)",
+                              borderColor: "var(--lg-border-subtle)",
+                              color: "var(--lg-text-muted)",
+                            }}
+                          >
+                            <Lock className="h-2.5 w-2.5" />
+                            Salt Okunur
+                          </span>
+                        ) : dirty ? (
+                          <span className="rounded-full bg-amber-500/20 border border-amber-500/35 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                            Kaydedilmedi
+                          </span>
+                        ) : (
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[10px] font-semibold border"
+                            style={{
+                              background: "var(--lg-accent-soft)",
+                              borderColor: "var(--lg-accent-border)",
+                              color: "var(--lg-accent)",
+                            }}
+                          >
+                            Düzeltme Modu
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px]"
+                        style={{ color: "var(--lg-text-soft)" }}
                       >
-                        <input
-                          className="field-input w-12 py-0.5 text-[11px]"
-                          placeholder="Kod"
-                          value={newBranch.kod}
-                          onChange={(e) =>
-                            setNewBranch({ ...newBranch, kod: e.target.value })
-                          }
-                        />
-                        <input
-                          className="field-input w-28 py-0.5 text-[11px]"
-                          placeholder="Şube adı"
-                          value={newBranch.ad}
-                          onChange={(e) =>
-                            setNewBranch({ ...newBranch, ad: e.target.value })
-                          }
-                        />
-                        <button
-                          type="submit"
-                          className="rounded bg-blue-700 px-2 py-0.5 text-white hover:bg-blue-800"
-                        >
-                          Ekle
-                        </button>
+                        <span>
+                          {firm.unvan_ad} {firm.unvan_soyad}
+                        </span>
+                        {firm.vkn && <span className="font-mono">VKN: {firm.vkn}</span>}
+                        {firm.tckn && <span className="font-mono">TCKN: {firm.tckn}</span>}
+                        <span>v{firm.version}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {!editMode ? (
                         <button
                           type="button"
-                          onClick={() => setAddingBranch(false)}
-                          className="rounded border border-slate-300 px-1.5 py-0.5 text-slate-600"
+                          onClick={() => setEditMode(true)}
+                          className="flex items-center gap-1 rounded-[10px] bg-amber-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-amber-700 shadow-sm transition"
                         >
-                          ×
+                          <Pencil className="h-3.5 w-3.5" />
+                          Düzelt
                         </button>
-                      </form>
-                    ) : (
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleCancelEdit}
+                            disabled={saving}
+                            className="glass-btn px-2.5 py-1.5 text-[12px] font-medium"
+                          >
+                            Vazgeç
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSave}
+                            disabled={saving}
+                            className={`glass-primary flex items-center gap-1 px-3 py-1.5 text-[12px] font-semibold ${
+                              dirty ? "ring-2 ring-blue-400/50" : ""
+                            }`}
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            {saving ? "Kaydediliyor..." : "Kaydet (F10)"}
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setAddingBranch(true)}
-                        className="rounded border border-dashed border-slate-300 px-2 py-0.5 text-slate-500 hover:border-blue-500 hover:text-blue-700"
+                        onClick={handleDelete}
+                        className="glass-danger flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium"
                       >
-                        + Şube
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Sil
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Şube Şeridi */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-semibold mr-1" style={{ color: "var(--lg-text-soft)" }}>
+                      Şubeler:
+                    </span>
+                    {firm.branches.map((b) => (
+                      <span
+                        key={b.id}
+                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 border"
+                        style={{
+                          background: "var(--lg-accent-soft)",
+                          borderColor: "var(--lg-accent-border)",
+                          color: "var(--lg-text)",
+                        }}
+                      >
+                        {b.kod} - {b.ad}
+                        {editMode && firm.branches.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.deleteBranch(firm.id, b.id);
+                              await refreshCurrentFirm();
+                            }}
+                            className="text-red-500 hover:text-red-700"
+                            title="Şubeyi Sil"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </span>
                     ))}
+                    {editMode &&
+                      (addingBranch ? (
+                        <form
+                          onSubmit={handleAddBranch}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <input
+                            className="field-input w-12 py-0.5 text-[11px]"
+                            placeholder="Kod"
+                            value={newBranch.kod}
+                            onChange={(e) =>
+                              setNewBranch({ ...newBranch, kod: e.target.value })
+                            }
+                          />
+                          <input
+                            className="field-input w-28 py-0.5 text-[11px]"
+                            placeholder="Şube adı"
+                            value={newBranch.ad}
+                            onChange={(e) =>
+                              setNewBranch({ ...newBranch, ad: e.target.value })
+                            }
+                          />
+                          <button
+                            type="submit"
+                            className="glass-primary px-2 py-0.5 text-[11px]"
+                          >
+                            Ekle
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAddingBranch(false)}
+                            className="glass-btn px-1.5 py-0.5 text-[11px]"
+                          >
+                            ×
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setAddingBranch(true)}
+                          className="glass-btn px-2 py-0.5 text-[11px]"
+                        >
+                          + Şube
+                        </button>
+                      ))}
+                  </div>
                 </div>
               </div>
 
               {remoteConflict && (
-                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-1.5 text-[12px] text-amber-900">
+                <div className="mx-3.5 mt-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-[12px]">
                   <span>
                     Bu firma başka bir kullanıcı tarafından güncellendi. Kaydetmeden önce yenilemeniz önerilir.
                   </span>
@@ -800,36 +1040,37 @@ export default function App() {
                       setRemoteConflict(false);
                       refreshCurrentFirm();
                     }}
-                    className="rounded bg-amber-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700"
+                    className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
                   >
                     Yenile
                   </button>
                 </div>
               )}
 
-              {/* Sekme Çubuğu */}
-              <nav className="flex shrink-0 overflow-x-auto border-b border-slate-300 bg-slate-200/80 px-3 pt-1.5 gap-1">
-                {TABS.map((t) => {
-                  const active = activeTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setActiveTab(t.id)}
-                      className={`whitespace-nowrap rounded-t border px-3 py-1.5 text-[12px] transition ${
-                        active
-                          ? "border-slate-300 border-b-slate-100 bg-slate-100 font-semibold text-blue-800 -mb-px"
-                          : "border-transparent text-slate-600 hover:bg-slate-100/70 hover:text-slate-900"
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
+              {/* Kapsül Sekme Dok */}
+              <nav className="flex shrink-0 overflow-x-auto px-3.5 pt-2.5 pb-1">
+                <div className="glass-dock">
+                  {TABS.map((t) => {
+                    const active = activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setActiveTab(t.id)}
+                        className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12px] transition ${
+                          active ? "glass-pill-active" : ""
+                        }`}
+                        style={active ? undefined : { color: "var(--lg-text-muted)" }}
+                      >
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </nav>
 
               {/* Sekme İçeriği */}
-              <main className="flex-1 overflow-y-auto p-3">
+              <main className="flex-1 overflow-y-auto px-3.5 py-2.5">
                 {activeTab === "hizli_giris" ? (
                   <HizliGirisTab
                     firm={firm}
@@ -881,7 +1122,7 @@ export default function App() {
       </div>
 
       {/* Alt Durum Çubuğu */}
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-300 bg-white px-3.5 py-1 text-[11px] text-slate-700">
+      <footer className="glass-footer flex shrink-0 flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-4">
           <span>
             Toplam: <strong>{stats.toplam_defter}</strong>
@@ -902,7 +1143,9 @@ export default function App() {
             Serbest Meslek: <strong>{stats.serbest_meslek}</strong>
           </span>
         </div>
-        <span className="text-slate-500 font-mono">{getServerUrl()}</span>
+        <span className="font-mono" style={{ color: "var(--lg-text-soft)" }}>
+          {getServerUrl()}
+        </span>
       </footer>
 
       {/* Yeni Firma Popup Modal */}
@@ -915,7 +1158,7 @@ export default function App() {
       {/* Toast Bildirim */}
       {toast && (
         <div
-          className={`fixed bottom-10 right-4 z-50 rounded-md px-3.5 py-2 text-[12px] font-medium text-white shadow-lg ${
+          className={`fixed bottom-10 right-4 z-50 rounded-xl px-3.5 py-2 text-[12px] font-medium text-white shadow-lg ${
             toast.type === "ok" ? "bg-emerald-700" : "bg-red-700"
           }`}
         >

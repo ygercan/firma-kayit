@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  Briefcase,
   Copy,
   ExternalLink,
   Eye,
   EyeOff,
+  FileCheck2,
+  FileSpreadsheet,
   KeyRound,
+  Landmark,
+  ReceiptText,
   Save,
   Settings,
+  Stethoscope,
   Trash2,
   X,
 } from "lucide-react";
@@ -39,6 +45,57 @@ const emptyCred = (): PortalCredentialData => ({
   isyeri_sifresi: "",
   ek_not: "",
 });
+
+function portalOriginFavicon(url: string): string | null {
+  try {
+    return `${new URL(url).origin}/favicon.ico`;
+  } catch {
+    return null;
+  }
+}
+
+const PortalFallbackIcon: React.FC<{ portalKey: string }> = ({ portalKey }) => {
+  const cls = "h-5 w-5";
+  switch (portalKey) {
+    case "dijital_vd":
+      return <Landmark className={cls} />;
+    case "earsiv":
+      return <ReceiptText className={cls} />;
+    case "sgk_isveren":
+      return <Briefcase className={cls} />;
+    case "sgk_ebildirge":
+      return <FileSpreadsheet className={cls} />;
+    case "sgk_ebildirge_v2":
+      return <FileCheck2 className={cls} />;
+    case "sgk_evizite":
+      return <Stethoscope className={cls} />;
+    default:
+      return <KeyRound className={cls} />;
+  }
+};
+
+const PortalLogoGem: React.FC<{ portal: PortalDefinition }> = ({ portal }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const favicon = portalOriginFavicon(portal.url);
+
+  return (
+    <div
+      className="logo-gem flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden"
+      style={{ color: "var(--lg-accent)" }}
+    >
+      {favicon && !imgFailed ? (
+        <img
+          src={favicon}
+          alt={portal.name}
+          className="h-6 w-6 object-contain"
+          onError={() => setImgFailed(true)}
+        />
+      ) : (
+        <PortalFallbackIcon portalKey={portal.key} />
+      )}
+    </div>
+  );
+};
 
 export const HizliGirisTab: React.FC<Props> = ({
   firm,
@@ -81,7 +138,6 @@ export const HizliGirisTab: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firm.id]);
 
-  /** Pre-fills the shared group modal from the shared key, or the first legacy portal in that category. */
   const openGroupModal = (group: CredentialGroupDefinition) => {
     const shared = creds[group.key];
     if (hasCredentialValues(shared)) {
@@ -173,7 +229,7 @@ export const HizliGirisTab: React.FC<Props> = ({
 
   if (!firm.id) {
     return (
-      <div className="section-card text-center py-8 text-slate-500">
+      <div className="section-card text-center py-8" style={{ color: "var(--lg-text-soft)" }}>
         Portal giriş bilgilerini kaydetmek için önce firmayı kaydedin.
       </div>
     );
@@ -181,180 +237,185 @@ export const HizliGirisTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      {/* Üst Ortak Şifre Kartları (GİB + SGK) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {CREDENTIAL_GROUPS.map((group) => {
-          const sharedSaved = hasCredentialValues(creds[group.key]);
-          const hasLegacy =
-            !sharedSaved &&
-            PORTALS.some(
-              (p) => p.category === group.category && hasCredentialValues(creds[p.key])
-            );
-
-          return (
-            <div
-              key={group.key}
-              className="rounded-lg border border-slate-300 bg-slate-50/80 p-3 flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${group.accentClass} text-white font-bold text-[12px] shadow-sm`}
-                >
-                  {group.logoText}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[12.5px] font-bold text-slate-900 truncate">
-                      {group.name}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                        sharedSaved
-                          ? "bg-emerald-100 text-emerald-800"
-                          : hasLegacy
-                          ? "bg-sky-100 text-sky-800"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {sharedSaved ? "Kayıtlı" : hasLegacy ? "Eski Kayıttan" : "Tanımsız"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 truncate">{group.subtitle}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => openGroupModal(group)}
-                className="shrink-0 flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-700 shadow-sm"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                {sharedSaved ? (editMode ? "Düzenle" : "Görüntüle") : "Şifre Gir"}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-
       {!editMode && (
-        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11.5px] text-blue-900">
+        <div
+          className="rounded-xl border px-3 py-1.5 text-[11.5px]"
+          style={{
+            background: "var(--lg-accent-soft)",
+            borderColor: "var(--lg-accent-border)",
+            color: "var(--lg-text)",
+          }}
+        >
           GİB ve SGK şifreleri bir kez kaydedildiğinde ilgili tüm portallar ortak kullanır. Değiştirmek için üstten <strong>Düzelt</strong> modunu açın.
         </div>
       )}
 
       {loading && (
-        <div className="text-[12px] text-slate-500 px-1">Portal bilgileri yükleniyor...</div>
+        <div className="text-[12px] px-1" style={{ color: "var(--lg-text-soft)" }}>
+          Portal bilgileri yükleniyor...
+        </div>
       )}
 
-      {/* Logolu Portal Giriş Kartları */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-        {PORTALS.map((portal) => {
-          const { source } = resolvePortalCredential(portal, creds);
-          const configured = source !== "none";
+      {CREDENTIAL_GROUPS.map((group) => {
+        const groupPortals = PORTALS.filter((p) => p.category === group.category);
+        const sharedSaved = hasCredentialValues(creds[group.key]);
+        const hasLegacy =
+          !sharedSaved &&
+          groupPortals.some((p) => hasCredentialValues(creds[p.key]));
 
-          return (
+        return (
+          <section key={group.key} className="space-y-2.5">
+            {/* Grup Başlığı + Tek Satır Ortak Şifre Durum / Buton */}
             <div
-              key={portal.key}
-              className="group relative rounded-lg border border-slate-300 bg-white p-3.5 shadow-sm transition hover:border-blue-400 hover:shadow-md flex flex-col justify-between gap-3"
+              className="flex flex-wrap items-center justify-between gap-2 border-b pb-1.5"
+              style={{ borderColor: "var(--lg-border-subtle)" }}
             >
-              <button
-                type="button"
-                onClick={() => openGroupModalForCategory(portal.category)}
-                className="absolute right-2.5 top-2.5 rounded-md border border-slate-200 bg-slate-50 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700 transition"
-                title={`${portal.category} ortak şifresini ${editMode ? "düzenle" : "görüntüle"}`}
-              >
-                <Settings className="h-3.5 w-3.5" />
-              </button>
-
-              <div className="flex items-center gap-3 pr-8">
-                <div
-                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${portal.accentClass} text-white font-bold text-[14px] tracking-tight shadow-sm`}
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-[12.5px] font-bold uppercase tracking-wider">
+                  {group.category} ({groupPortals.length})
+                </h3>
+                <span
+                  className="hidden sm:inline text-[11px] truncate"
+                  style={{ color: "var(--lg-text-soft)" }}
                 >
-                  {portal.logoText}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      {portal.category}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                        configured
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {source === "shared"
-                        ? "Ortak Şifre"
-                        : source === "legacy"
-                        ? "Kayıtlı"
-                        : "Tanımsız"}
-                    </span>
-                  </div>
-                  <h3 className="truncate text-[13px] font-bold text-slate-900">
-                    {portal.name}
-                  </h3>
-                  <p className="truncate text-[11px] text-slate-500">
-                    {portal.description}
-                  </p>
-                </div>
+                  {group.subtitle}
+                </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (!configured) {
-                    openGroupModalForCategory(portal.category);
-                  } else {
-                    handleOpenPortal(portal);
-                  }
-                }}
-                className={`w-full flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-semibold transition ${
-                  configured
-                    ? "bg-blue-700 text-white hover:bg-blue-800"
-                    : "border border-dashed border-slate-300 bg-slate-50 text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-800"
-                }`}
-              >
-                {configured ? (
-                  <>
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Giriş Yap
-                  </>
-                ) : (
-                  <>
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {portal.category} Şifresi Tanımla
-                  </>
-                )}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    sharedSaved
+                      ? "bg-emerald-500/15 text-emerald-700 border border-emerald-500/30"
+                      : hasLegacy
+                      ? "bg-sky-500/15 text-sky-700 border border-sky-500/30"
+                      : "bg-amber-500/15 text-amber-700 border border-amber-500/30"
+                  }`}
+                >
+                  {sharedSaved ? "Kayıtlı" : hasLegacy ? "Eski Kayıttan" : "Tanımsız"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openGroupModal(group)}
+                  className="glass-btn flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold"
+                >
+                  <KeyRound className="h-3.5 w-3.5" style={{ color: "var(--lg-accent)" }} />
+                  {sharedSaved ? (editMode ? "Şifreyi Düzenle" : "Şifreyi Gör") : "Şifre Gir"}
+                </button>
+              </div>
             </div>
-          );
-        })}
-      </div>
+
+            {/* Portal Kartları */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              {groupPortals.map((portal) => {
+                const { source } = resolvePortalCredential(portal, creds);
+                const configured = source !== "none";
+
+                return (
+                  <div
+                    key={portal.key}
+                    className="glass-portal relative p-3.5 flex flex-col justify-between gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openGroupModalForCategory(portal.category)}
+                      className="glass-btn absolute right-2.5 top-2.5 p-1.5"
+                      title={`${portal.category} ortak şifresini ${editMode ? "düzenle" : "görüntüle"}`}
+                    >
+                      <Settings className="h-3.5 w-3.5" />
+                    </button>
+
+                    <div className="flex items-center gap-3 pr-8">
+                      <PortalLogoGem portal={portal} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              configured
+                                ? "bg-emerald-500/15 text-emerald-700"
+                                : "bg-amber-500/15 text-amber-700"
+                            }`}
+                          >
+                            {source === "shared"
+                              ? "Ortak Şifre"
+                              : source === "legacy"
+                              ? "Kayıtlı"
+                              : "Tanımsız"}
+                          </span>
+                        </div>
+                        <h4 className="truncate text-[13px] font-bold mt-0.5">
+                          {portal.name}
+                        </h4>
+                        <p
+                          className="truncate text-[11px]"
+                          style={{ color: "var(--lg-text-soft)" }}
+                        >
+                          {portal.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!configured) {
+                          openGroupModalForCategory(portal.category);
+                        } else {
+                          handleOpenPortal(portal);
+                        }
+                      }}
+                      className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-semibold ${
+                        configured ? "glass-primary" : "glass-btn"
+                      }`}
+                    >
+                      {configured ? (
+                        <>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Giriş Yap
+                        </>
+                      ) : (
+                        <>
+                          <KeyRound className="h-3.5 w-3.5" />
+                          {portal.category} Şifresi Tanımla
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
 
       {/* Ortak Şifre Popup Modalı */}
       {activeGroup && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+          className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) closeModal();
           }}
         >
           <form
             onSubmit={handleSaveModal}
-            className="w-full max-w-md rounded-lg border border-slate-300 bg-white shadow-2xl overflow-hidden"
+            className="glass-modal w-full max-w-md overflow-hidden"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <div
+              className="flex items-center justify-between border-b px-4 py-3"
+              style={{ borderColor: "var(--lg-border-subtle)" }}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${activeGroup.accentClass} text-white font-bold text-[12px]`}
+                  className="logo-gem flex h-9 w-9 shrink-0 items-center justify-center font-bold text-[12px]"
+                  style={{ color: "var(--lg-accent)" }}
                 >
                   {activeGroup.logoText}
                 </div>
                 <div className="min-w-0">
-                  <h2 className="truncate text-[13px] font-bold text-slate-800">
+                  <h2 className="truncate text-[13px] font-bold">
                     {activeGroup.name}
                   </h2>
-                  <p className="truncate text-[11px] text-slate-500">
+                  <p className="truncate text-[11px]" style={{ color: "var(--lg-text-soft)" }}>
                     {firm.tanitici_ad} • {activeGroup.subtitle}
                   </p>
                 </div>
@@ -363,7 +424,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setShowPwd((v) => !v)}
-                  className="rounded p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                  className="glass-btn p-1.5"
                   title={showPwd ? "Şifreleri Gizle" : "Şifreleri Göster"}
                 >
                   {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -371,7 +432,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={closeModal}
-                  className="rounded p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  className="glass-btn p-1.5"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -380,7 +441,7 @@ export const HizliGirisTab: React.FC<Props> = ({
 
             <div className="p-4 space-y-2.5">
               {!editMode && (
-                <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                <div className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px]">
                   Salt okunur moddasınız. Kopyalayabilirsiniz; değiştirmek için üstten <strong>Düzelt</strong> butonuna basın.
                 </div>
               )}
@@ -400,7 +461,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                     onClick={() =>
                       handleCopy(activeGroup.fields.kullanici_adi.label, draft.kullanici_adi)
                     }
-                    className="rounded border border-slate-200 px-2 text-slate-500 hover:bg-slate-100"
+                    className="glass-btn px-2"
                     title="Kopyala"
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -424,7 +485,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                       onClick={() =>
                         handleCopy(activeGroup.fields.isyeri_kodu!.label, draft.isyeri_kodu)
                       }
-                      className="rounded border border-slate-200 px-2 text-slate-500 hover:bg-slate-100"
+                      className="glass-btn px-2"
                       title="Kopyala"
                     >
                       <Copy className="h-3.5 w-3.5" />
@@ -449,7 +510,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                     onClick={() =>
                       handleCopy(activeGroup.fields.sistem_sifresi.label, draft.sistem_sifresi)
                     }
-                    className="rounded border border-slate-200 px-2 text-slate-500 hover:bg-slate-100"
+                    className="glass-btn px-2"
                     title="Kopyala"
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -474,7 +535,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                       onClick={() =>
                         handleCopy(activeGroup.fields.isyeri_sifresi!.label, draft.isyeri_sifresi)
                       }
-                      className="rounded border border-slate-200 px-2 text-slate-500 hover:bg-slate-100"
+                      className="glass-btn px-2"
                       title="Kopyala"
                     >
                       <Copy className="h-3.5 w-3.5" />
@@ -495,13 +556,16 @@ export const HizliGirisTab: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5">
+            <div
+              className="flex items-center justify-between gap-2 border-t px-4 py-2.5"
+              style={{ borderColor: "var(--lg-border-subtle)" }}
+            >
               <div>
                 {editMode && hasCredentialValues(creds[activeGroup.key]) && (
                   <button
                     type="button"
                     onClick={handleDeleteGroup}
-                    className="flex items-center gap-1 rounded border border-red-200 bg-white px-2.5 py-1.5 text-[12px] font-medium text-red-700 hover:bg-red-50"
+                    className="glass-danger flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Temizle
@@ -512,7 +576,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={closeModal}
-                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium hover:bg-slate-100"
+                  className="glass-btn px-3 py-1.5 text-[12px] font-medium"
                 >
                   Kapat
                 </button>
@@ -520,7 +584,7 @@ export const HizliGirisTab: React.FC<Props> = ({
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex items-center gap-1 rounded bg-blue-700 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                    className="glass-primary flex items-center gap-1 px-3.5 py-1.5 text-[12px] font-semibold"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {saving ? "Kaydediliyor..." : "Kaydet"}

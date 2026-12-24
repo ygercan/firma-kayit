@@ -2,6 +2,71 @@
 @tailwind components;
 @tailwind utilities;
 
+:root,
+[data-theme="light"] {
+  --lg-bg: #e7eef6;
+  --lg-bg-grad:
+    radial-gradient(900px 540px at 8% -10%, rgba(125, 211, 252, 0.36), transparent 60%),
+    radial-gradient(760px 480px at 94% 6%, rgba(110, 231, 183, 0.28), transparent 58%),
+    radial-gradient(640px 480px at 50% 108%, rgba(186, 230, 253, 0.32), transparent 60%),
+    linear-gradient(160deg, #edf3fa 0%, #e4edf6 100%);
+  --lg-surface: rgba(255, 255, 255, 0.66);
+  --lg-surface-strong: rgba(255, 255, 255, 0.84);
+  --lg-surface-soft: rgba(255, 255, 255, 0.48);
+  --lg-surface-hover: rgba(255, 255, 255, 0.82);
+  --lg-border: rgba(255, 255, 255, 0.72);
+  --lg-border-subtle: rgba(15, 23, 42, 0.10);
+  --lg-rim: inset 0 1px 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+  --lg-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --lg-shadow-sm: 0 4px 14px -6px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --lg-text: #0f172a;
+  --lg-text-muted: #475569;
+  --lg-text-soft: #64748b;
+  --lg-accent: #1d4ed8;
+  --lg-accent-hover: #1e40af;
+  --lg-accent-soft: rgba(29, 78, 216, 0.10);
+  --lg-accent-border: rgba(29, 78, 216, 0.28);
+  --lg-danger: #b91c1c;
+  --lg-danger-soft: rgba(220, 38, 38, 0.08);
+  --lg-danger-border: rgba(220, 38, 38, 0.25);
+  --lg-input-bg: rgba(255, 255, 255, 0.82);
+  --lg-input-disabled-bg: rgba(241, 245, 249, 0.65);
+  --lg-backdrop: rgba(15, 23, 42, 0.24);
+  --lg-gem-bg: rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="dark"] {
+  --lg-bg: #11161c;
+  --lg-bg-grad:
+    radial-gradient(880px 520px at 10% -8%, rgba(56, 189, 248, 0.16), transparent 60%),
+    radial-gradient(760px 460px at 92% 10%, rgba(16, 185, 129, 0.12), transparent 58%),
+    radial-gradient(620px 460px at 50% 108%, rgba(59, 130, 246, 0.12), transparent 62%),
+    linear-gradient(160deg, #11161c 0%, #0d1218 100%);
+  --lg-surface: rgba(26, 33, 43, 0.62);
+  --lg-surface-strong: rgba(30, 38, 49, 0.82);
+  --lg-surface-soft: rgba(255, 255, 255, 0.05);
+  --lg-surface-hover: rgba(255, 255, 255, 0.10);
+  --lg-border: rgba(255, 255, 255, 0.13);
+  --lg-border-subtle: rgba(255, 255, 255, 0.09);
+  --lg-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  --lg-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.32);
+  --lg-shadow-sm: 0 6px 18px -8px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.25);
+  --lg-text: #f1f5f9;
+  --lg-text-muted: #cbd5e1;
+  --lg-text-soft: #94a3b8;
+  --lg-accent: #60a5fa;
+  --lg-accent-hover: #3b82f6;
+  --lg-accent-soft: rgba(96, 165, 250, 0.16);
+  --lg-accent-border: rgba(96, 165, 250, 0.36);
+  --lg-danger: #f87171;
+  --lg-danger-soft: rgba(248, 113, 113, 0.12);
+  --lg-danger-border: rgba(248, 113, 113, 0.30);
+  --lg-input-bg: rgba(15, 21, 29, 0.72);
+  --lg-input-disabled-bg: rgba(255, 255, 255, 0.04);
+  --lg-backdrop: rgba(2, 6, 12, 0.52);
+  --lg-gem-bg: rgba(255, 255, 255, 0.10);
+}
+
 @layer base {
   html,
   body,
@@ -9,34 +74,274 @@
     height: 100%;
     font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
     font-size: 13px;
+    background: var(--lg-bg-grad);
+    color: var(--lg-text);
   }
 }
 
-.field-label {
-  @apply block text-[11px] font-medium text-slate-600 mb-0.5 truncate;
+.glass-shell {
+  background: var(--lg-bg-grad);
+  color: var(--lg-text);
 }
 
-.field-input {
-  @apply w-full rounded border border-slate-300 bg-white px-2 py-1 text-[12px] text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600/30 disabled:bg-slate-100 disabled:text-slate-500;
+.glass-bar {
+  background: var(--lg-surface-strong);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-bottom: 1px solid var(--lg-border-subtle);
+  box-shadow: var(--lg-rim), 0 4px 18px -12px rgba(15, 23, 42, 0.25);
 }
 
+.glass-footer {
+  background: var(--lg-surface);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border-top: 1px solid var(--lg-border-subtle);
+  color: var(--lg-text-muted);
+  box-shadow: var(--lg-rim);
+}
+
+.glass-card,
 .section-card {
-  @apply rounded-md border border-slate-300 bg-white p-3 shadow-sm;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--lg-surface);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim), var(--lg-shadow-sm);
+}
+
+.glass-portal {
+  border-radius: 14px;
+  background: var(--lg-surface);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim), var(--lg-shadow-sm);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.glass-portal:hover {
+  transform: translateY(-1px);
+  border-color: var(--lg-accent-border);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+}
+
+.glass-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--lg-surface-soft);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim);
+}
+
+.glass-pill-active {
+  background: var(--lg-surface-strong);
+  color: var(--lg-accent);
+  font-weight: 600;
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim), 0 3px 10px -4px rgba(15, 23, 42, 0.18);
+}
+
+.glass-btn {
+  border-radius: 10px;
+  background: var(--lg-surface-soft);
+  color: var(--lg-text);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.glass-btn:hover:not(:disabled) {
+  background: var(--lg-surface-hover);
+  border-color: var(--lg-accent-border);
+}
+
+.glass-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.glass-primary {
+  border-radius: 10px;
+  background: var(--lg-accent);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 6px 16px -6px rgba(29, 78, 216, 0.55);
+  transition: filter 0.14s ease, transform 0.14s ease;
+}
+
+.glass-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.glass-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.glass-danger {
+  border-radius: 10px;
+  background: var(--lg-danger-soft);
+  color: var(--lg-danger);
+  border: 1px solid var(--lg-danger-border);
+  transition: filter 0.14s ease, background 0.14s ease;
+}
+
+.glass-danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.glass-backdrop {
+  background: var(--lg-backdrop);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.glass-drawer {
+  background: var(--lg-surface-strong);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  border-right: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+}
+
+.glass-modal {
+  border-radius: 16px;
+  background: var(--lg-surface-strong);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+}
+
+.logo-gem {
+  background: var(--lg-gem-bg);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim), 0 4px 12px -4px rgba(15, 23, 42, 0.18);
+  border-radius: 12px;
+}
+
+.win-ctrl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--lg-text-muted);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.win-ctrl:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-text);
+}
+
+.win-ctrl-close:hover {
+  background: rgba(220, 38, 38, 0.88);
+  color: #ffffff;
 }
 
 .section-title {
-  @apply text-[12px] font-semibold text-blue-800 border-b border-slate-200 pb-1.5 mb-2.5 flex items-center justify-between;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lg-accent);
+  border-bottom: 1px solid var(--lg-border-subtle);
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+}
+
+.field-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--lg-text-muted);
+  margin-bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field-input {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--lg-border-subtle);
+  background: var(--lg-input-bg);
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--lg-text);
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.field-input::placeholder {
+  color: var(--lg-text-soft);
+}
+
+.field-input:focus {
+  border-color: var(--lg-accent);
+  box-shadow: 0 0 0 2px var(--lg-accent-soft);
+}
+
+.field-input:disabled {
+  background: var(--lg-input-disabled-bg);
+  color: var(--lg-text-soft);
 }
 
 fieldset:disabled .field-input {
-  @apply bg-slate-50 text-slate-900 border-slate-200 cursor-default;
+  background: var(--lg-input-disabled-bg);
+  color: var(--lg-text);
+  border-color: var(--lg-border-subtle);
+  cursor: default;
 }
 
 fieldset:disabled input[type="checkbox"],
 fieldset:disabled input[type="radio"] {
-  @apply cursor-default opacity-80;
+  cursor: default;
+  opacity: 0.85;
 }
 
 fieldset:disabled label {
-  @apply cursor-default;
+  cursor: default;
+}
+
+/* Dark theme readability for legacy Tailwind slate/white surfaces inside child tabs & modals */
+[data-theme="dark"] .bg-white {
+  background-color: var(--lg-surface-strong);
+}
+
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark"] .bg-slate-100 {
+  background-color: var(--lg-surface-soft);
+}
+
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800 {
+  color: var(--lg-text);
+}
+
+[data-theme="dark"] .text-slate-700,
+[data-theme="dark"] .text-slate-600 {
+  color: var(--lg-text-muted);
+}
+
+[data-theme="dark"] .text-slate-500,
+[data-theme="dark"] .text-slate-400 {
+  color: var(--lg-text-soft);
+}
+
+[data-theme="dark"] .border-slate-300,
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-100 {
+  border-color: var(--lg-border-subtle);
 }
