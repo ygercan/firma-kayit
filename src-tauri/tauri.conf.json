@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Firma Kayıt Sistemi",
+  "productName": "Firma Kayit Sistemi",
   "version": "0.1.0",
   "identifier": "com.ofis.firmakayit",
   "build": {

@@ -79,7 +79,16 @@ jobs:
         run: npx tauri icon src-tauri/icons/icon.png
 
       - name: Build Tauri Windows installers
-        run: npx tauri build
+        shell: bash
+        run: |
+          set -o pipefail
+          npx tauri build 2>&1 | tee tauri-build.log || {
+            echo "### Tauri Build Error" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 60 tauri-build.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
 
       - name: Collect Windows installers
         shell: bash
