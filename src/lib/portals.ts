@@ -234,13 +234,16 @@ export const PORTALS: PortalDefinition[] = [
         label: "İşyeri Kodu",
         selectors: ["input[name='isyeriKodu']", "input#isyeriKodu", "input[name='isyeri_kod']", "input[name*='kod' i]"],
       },
-      sistem_sifresi: {
-        label: "Sistem Şifresi",
-        selectors: ["input[name='sistemSifresi']", "input#sistemSifresi", "input[name*='sistem' i][type='password']"],
-      },
       isyeri_sifresi: {
         label: "İşyeri Şifresi",
-        selectors: ["input[name='isyeriSifresi']", "input#isyeriSifresi", "input[name*='isyeri' i][type='password']"],
+        selectors: [
+          "input[name='isyeriSifresi']",
+          "input#isyeriSifresi",
+          "input[name='isyeri_sifre']",
+          "input[name*='isyeri' i][type='password']",
+          "input[name='password']",
+          "input[type='password']",
+        ],
       },
     },
   },
@@ -301,12 +304,40 @@ export function buildAutofillScript(
 
   const serialized = JSON.stringify(entries);
   const isSgk = portal.category === "SGK";
+  const hasSistemSifresi = Boolean(portal.fields.sistem_sifresi);
 
   // Only fills login credential inputs; CAPTCHA is intentionally left to the user.
   return `(function(){
     try {
+      // Prevent SGK "Popup Blocker aktif" errors by routing window.open() into the same window.
+      if (!window.__firmaOpenPatched) {
+        window.__firmaOpenPatched = true;
+        window.open = function(url, name) {
+          try {
+            if (name && typeof name === 'string') {
+              window.name = name;
+            }
+            if (url && typeof url === 'string' && url !== 'about:blank' && !/^javascript:/i.test(url)) {
+              window.location.href = url;
+            }
+          } catch (e) {}
+          return {
+            closed: false,
+            name: name || window.name || '',
+            focus: function(){},
+            blur: function(){},
+            close: function(){},
+            moveTo: function(){},
+            resizeTo: function(){},
+            location: window.location,
+            document: window.document
+          };
+        };
+      }
+
       var fields = ${serialized};
       var isSgk = ${isSgk ? "true" : "false"};
+      var hasSistemSifresi = ${hasSistemSifresi ? "true" : "false"};
       var captchaRe = /guvenlik|captcha|anahtar|dogrulama|security|resim|kodu?gir/i;
 
       function isVisible(el) {
@@ -340,7 +371,6 @@ export function buildAutofillScript(
 
         if (key === 'kullanici_adi') return allText[0] || null;
         if (key === 'isyeri_kodu' && isSgk) {
-          // Only pick the 2nd visible text box when there is also a 3rd box (captcha) or its size/maxLength looks like a short code.
           var cand = allText[1];
           if (!cand) return null;
           if (allText.length >= 3 || (cand.maxLength > 0 && cand.maxLength <= 6) || (cand.size > 0 && cand.size <= 6)) {
@@ -349,7 +379,9 @@ export function buildAutofillScript(
           return null;
         }
         if (key === 'sistem_sifresi') return allPwd[0] || null;
-        if (key === 'isyeri_sifresi' && isSgk) return allPwd[1] || null;
+        if (key === 'isyeri_sifresi' && isSgk) {
+          return hasSistemSifresi ? (allPwd[1] || null) : (allPwd[0] || null);
+        }
         return null;
       }
 
