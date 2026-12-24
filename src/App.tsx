@@ -4,6 +4,8 @@ import {
   Building2,
   Database,
   Download,
+  Lock,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -70,6 +72,7 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [activeTab, setActiveTab] = useState<TabId>("firma");
   const [dirty, setDirty] = useState(false);
+  const [editMode, setEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [connected, setConnected] = useState<boolean | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
@@ -243,6 +246,8 @@ export default function App() {
       setSelectedId(detail.id);
       setFirm(detail);
       setDirty(false);
+      setEditMode(false);
+      setAddingBranch(false);
     } catch (err: any) {
       showToast("err", err.message);
     }
@@ -256,6 +261,15 @@ export default function App() {
     await loadListAndStats(query);
   };
 
+  const handleCancelEdit = async () => {
+    setAddingBranch(false);
+    if (dirty && firm?.id) {
+      await refreshCurrentFirm();
+    }
+    setDirty(false);
+    setEditMode(false);
+  };
+
   const handleCreateFromModal = async (payload: FirmDetail) => {
     const created = await api.createFirm(payload);
     await loadListAndStats(query);
@@ -263,22 +277,28 @@ export default function App() {
     setFirm(created);
     setActiveTab("firma");
     setDirty(false);
+    setEditMode(false);
     showToast("ok", `Yeni firma oluşturuldu: ${created.tanitici_ad}`);
   };
 
   const handleSave = useCallback(async () => {
-    if (!firm) return;
-    if (!firm.tanitici_ad.trim()) {
-      showToast("err", "Firma Tanıtıcı Klasör Adı zorunludur.");
+    if (!firm || !editMode) return;
+    const nextTanitici =
+      firm.tanitici_ad.trim() || `${firm.unvan_ad} ${firm.unvan_soyad}`.trim();
+    if (!nextTanitici) {
+      showToast("err", "Firma unvanı zorunludur.");
       setActiveTab("firma");
       return;
     }
     setSaving(true);
     try {
-      const saved = await api.updateFirm(firm.id, firm);
+      const payload = { ...firm, tanitici_ad: nextTanitici };
+      const saved = await api.updateFirm(firm.id, payload);
       setFirm(saved);
       setSelectedId(saved.id);
       setDirty(false);
+      setEditMode(false);
+      setAddingBranch(false);
       await loadListAndStats(query);
       showToast("ok", `Kaydedildi (v${saved.version}): ${saved.tanitici_ad}`);
     } catch (err: any) {
@@ -286,7 +306,7 @@ export default function App() {
     } finally {
       setSaving(false);
     }
-  }, [firm, loadListAndStats, query, showToast]);
+  }, [editMode, firm, loadListAndStats, query, showToast]);
 
   const handleDelete = async () => {
     if (!firm?.id) return;
@@ -299,6 +319,7 @@ export default function App() {
       setSelectedId("");
       setFirm(null);
       setDirty(false);
+      setEditMode(false);
       await loadListAndStats(query);
     } catch (err: any) {
       showToast("err", err.message);
@@ -308,7 +329,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "F10" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s")) {
-        if (firm) {
+        if (firm && editMode) {
           e.preventDefault();
           handleSave();
         }
@@ -316,7 +337,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [firm, handleSave]);
+  }, [editMode, firm, handleSave]);
 
   const updateFirm = (updater: (prev: FirmDetail) => FirmDetail) => {
     setFirm((prev) => updater(prev ?? createEmptyFirm()));
@@ -605,9 +626,18 @@ export default function App() {
                       >
                         {firm.aktif ? "Aktif" : "Pasif"}
                       </span>
-                      {dirty && (
+                      {!editMode ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          <Lock className="h-2.5 w-2.5" />
+                          Salt Okunur
+                        </span>
+                      ) : dirty ? (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                           Kaydedilmedi
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                          Düzeltme Modu
                         </span>
                       )}
                     </div>
@@ -622,19 +652,40 @@ export default function App() {
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleSave}
-                      disabled={saving}
-                      className={`flex items-center gap-1 rounded px-3 py-1.5 text-[12px] font-semibold text-white transition ${
-                        dirty
-                          ? "bg-blue-700 hover:bg-blue-800 ring-2 ring-blue-300"
-                          : "bg-blue-600 hover:bg-blue-700"
-                      }`}
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      {saving ? "Kaydediliyor..." : "Kaydet (F10)"}
-                    </button>
+                    {!editMode ? (
+                      <button
+                        type="button"
+                        onClick={() => setEditMode(true)}
+                        className="flex items-center gap-1 rounded bg-amber-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-amber-700 transition"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Düzelt
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleCancelEdit}
+                          disabled={saving}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Vazgeç
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSave}
+                          disabled={saving}
+                          className={`flex items-center gap-1 rounded px-3 py-1.5 text-[12px] font-semibold text-white transition ${
+                            dirty
+                              ? "bg-blue-700 hover:bg-blue-800 ring-2 ring-blue-300"
+                              : "bg-blue-600 hover:bg-blue-700"
+                          }`}
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          {saving ? "Kaydediliyor..." : "Kaydet (F10)"}
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={handleDelete}
@@ -655,7 +706,7 @@ export default function App() {
                       className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-900"
                     >
                       {b.kod} - {b.ad}
-                      {firm.branches.length > 1 && (
+                      {editMode && firm.branches.length > 1 && (
                         <button
                           type="button"
                           onClick={async () => {
@@ -670,50 +721,51 @@ export default function App() {
                       )}
                     </span>
                   ))}
-                  {addingBranch ? (
-                    <form
-                      onSubmit={handleAddBranch}
-                      className="inline-flex items-center gap-1"
-                    >
-                      <input
-                        className="field-input w-12 py-0.5 text-[11px]"
-                        placeholder="Kod"
-                        value={newBranch.kod}
-                        onChange={(e) =>
-                          setNewBranch({ ...newBranch, kod: e.target.value })
-                        }
-                      />
-                      <input
-                        className="field-input w-28 py-0.5 text-[11px]"
-                        placeholder="Şube adı"
-                        value={newBranch.ad}
-                        onChange={(e) =>
-                          setNewBranch({ ...newBranch, ad: e.target.value })
-                        }
-                      />
-                      <button
-                        type="submit"
-                        className="rounded bg-blue-700 px-2 py-0.5 text-white hover:bg-blue-800"
+                  {editMode &&
+                    (addingBranch ? (
+                      <form
+                        onSubmit={handleAddBranch}
+                        className="inline-flex items-center gap-1"
                       >
-                        Ekle
-                      </button>
+                        <input
+                          className="field-input w-12 py-0.5 text-[11px]"
+                          placeholder="Kod"
+                          value={newBranch.kod}
+                          onChange={(e) =>
+                            setNewBranch({ ...newBranch, kod: e.target.value })
+                          }
+                        />
+                        <input
+                          className="field-input w-28 py-0.5 text-[11px]"
+                          placeholder="Şube adı"
+                          value={newBranch.ad}
+                          onChange={(e) =>
+                            setNewBranch({ ...newBranch, ad: e.target.value })
+                          }
+                        />
+                        <button
+                          type="submit"
+                          className="rounded bg-blue-700 px-2 py-0.5 text-white hover:bg-blue-800"
+                        >
+                          Ekle
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAddingBranch(false)}
+                          className="rounded border border-slate-300 px-1.5 py-0.5 text-slate-600"
+                        >
+                          ×
+                        </button>
+                      </form>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => setAddingBranch(false)}
-                        className="rounded border border-slate-300 px-1.5 py-0.5 text-slate-600"
+                        onClick={() => setAddingBranch(true)}
+                        className="rounded border border-dashed border-slate-300 px-2 py-0.5 text-slate-500 hover:border-blue-500 hover:text-blue-700"
                       >
-                        ×
+                        + Şube
                       </button>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setAddingBranch(true)}
-                      className="rounded border border-dashed border-slate-300 px-2 py-0.5 text-slate-500 hover:border-blue-500 hover:text-blue-700"
-                    >
-                      + Şube
-                    </button>
-                  )}
+                    ))}
                 </div>
               </div>
 
@@ -758,42 +810,49 @@ export default function App() {
 
               {/* Sekme İçeriği */}
               <main className="flex-1 overflow-y-auto p-3">
-                {activeTab === "firma" && (
-                  <FirmaBilgileriTab firm={firm} onChange={updateFirm} />
-                )}
-                {activeTab === "faaliyet" && (
-                  <FaaliyetBilgileriTab firm={firm} onChange={updateFirm} />
-                )}
-                {activeTab === "sgk" && (
-                  <SgkIskurTab firm={firm} onChange={updateFirm} />
-                )}
-                {activeTab === "taseron" && (
-                  <TaseronTab
-                    firm={firm}
-                    onRefresh={refreshCurrentFirm}
-                    onError={(m) => showToast("err", m)}
-                  />
-                )}
-                {activeTab === "banka" && (
-                  <BankaHesaplariTab
-                    firm={firm}
-                    onRefresh={refreshCurrentFirm}
-                    onError={(m) => showToast("err", m)}
-                  />
-                )}
-                {activeTab === "notlar" && (
-                  <NotlarTab
-                    firm={firm}
-                    onRefresh={refreshCurrentFirm}
-                    onError={(m) => showToast("err", m)}
-                  />
-                )}
-                {activeTab === "hizli_giris" && (
+                {activeTab === "hizli_giris" ? (
                   <HizliGirisTab
                     firm={firm}
+                    editMode={editMode}
                     onSuccess={(m) => showToast("ok", m)}
                     onError={(m) => showToast("err", m)}
                   />
+                ) : (
+                  <fieldset
+                    disabled={!editMode}
+                    className="block border-0 p-0 m-0 min-w-0"
+                  >
+                    {activeTab === "firma" && (
+                      <FirmaBilgileriTab firm={firm} onChange={updateFirm} />
+                    )}
+                    {activeTab === "faaliyet" && (
+                      <FaaliyetBilgileriTab firm={firm} onChange={updateFirm} />
+                    )}
+                    {activeTab === "sgk" && (
+                      <SgkIskurTab firm={firm} onChange={updateFirm} />
+                    )}
+                    {activeTab === "taseron" && (
+                      <TaseronTab
+                        firm={firm}
+                        onRefresh={refreshCurrentFirm}
+                        onError={(m) => showToast("err", m)}
+                      />
+                    )}
+                    {activeTab === "banka" && (
+                      <BankaHesaplariTab
+                        firm={firm}
+                        onRefresh={refreshCurrentFirm}
+                        onError={(m) => showToast("err", m)}
+                      />
+                    )}
+                    {activeTab === "notlar" && (
+                      <NotlarTab
+                        firm={firm}
+                        onRefresh={refreshCurrentFirm}
+                        onError={(m) => showToast("err", m)}
+                      />
+                    )}
+                  </fieldset>
                 )}
               </main>
             </>

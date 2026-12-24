@@ -13,6 +13,7 @@ import type { FirmDetail } from "../../types/firm";
 
 interface Props {
   firm: FirmDetail;
+  editMode?: boolean;
   onSuccess: (msg: string) => void;
   onError: (msg: string) => void;
 }
@@ -25,7 +26,7 @@ const emptyCred = (): PortalCredentialData => ({
   ek_not: "",
 });
 
-export const HizliGirisTab: React.FC<Props> = ({ firm, onSuccess, onError }) => {
+export const HizliGirisTab: React.FC<Props> = ({ firm, editMode = false, onSuccess, onError }) => {
   const [creds, setCreds] = useState<Record<string, PortalCredentialData>>({});
   const [visible, setVisible] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState<string>("");
@@ -171,6 +172,7 @@ export const HizliGirisTab: React.FC<Props> = ({ firm, onSuccess, onError }) => 
                       <label className="field-label">{portal.fields.kullanici_adi.label}</label>
                       <div className="flex gap-1">
                         <input
+                          disabled={!editMode}
                           className="field-input font-mono flex-1 min-w-0"
                           value={data.kullanici_adi}
                           onChange={(e) => setField(portal.key, "kullanici_adi", e.target.value)}
@@ -194,6 +196,7 @@ export const HizliGirisTab: React.FC<Props> = ({ firm, onSuccess, onError }) => 
                       <label className="field-label">{portal.fields.isyeri_kodu.label}</label>
                       <div className="flex gap-1">
                         <input
+                          disabled={!editMode}
                           className="field-input font-mono flex-1 min-w-0"
                           value={data.isyeri_kodu}
                           onChange={(e) => setField(portal.key, "isyeri_kodu", e.target.value)}
@@ -217,6 +220,7 @@ export const HizliGirisTab: React.FC<Props> = ({ firm, onSuccess, onError }) => 
                       <label className="field-label">{portal.fields.sistem_sifresi.label}</label>
                       <div className="flex gap-1">
                         <input
+                          disabled={!editMode}
                           type={showPwd ? "text" : "password"}
                           className="field-input font-mono flex-1 min-w-0"
                           value={data.sistem_sifresi}
@@ -241,6 +245,7 @@ export const HizliGirisTab: React.FC<Props> = ({ firm, onSuccess, onError }) => 
                       <label className="field-label">{portal.fields.isyeri_sifresi.label}</label>
                       <div className="flex gap-1">
                         <input
+                          disabled={!editMode}
                           type={showPwd ? "text" : "password"}
                           className="field-input font-mono flex-1 min-w-0"
                           value={data.isyeri_sifresi}
@@ -263,6 +268,7 @@ export const HizliGirisTab: React.FC<Props> = ({ firm, onSuccess, onError }) => 
                   <div className="sm:col-span-2">
                     <label className="field-label">Ek Not</label>
                     <input
+                      disabled={!editMode}
                       className="field-input"
                       placeholder="İsteğe bağlı kısa not..."
                       value={data.ek_not}
@@ -273,15 +279,17 @@ export const HizliGirisTab: React.FC<Props> = ({ firm, onSuccess, onError }) => 
               </div>
 
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleSave(portal)}
-                  disabled={savingKey === portal.key}
-                  className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-medium hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingKey === portal.key ? "Kaydediliyor..." : "Kaydet"}
-                </button>
+                {editMode && (
+                  <button
+                    type="button"
+                    onClick={() => handleSave(portal)}
+                    disabled={savingKey === portal.key}
+                    className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-medium hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {savingKey === portal.key ? "Kaydediliyor..." : "Kaydet"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleOpenPortal(portal)}

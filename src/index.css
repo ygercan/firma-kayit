@@ -27,3 +27,16 @@
 .section-title {
   @apply text-[12px] font-semibold text-blue-800 border-b border-slate-200 pb-1.5 mb-2.5 flex items-center justify-between;
 }
+
+fieldset:disabled .field-input {
+  @apply bg-slate-50 text-slate-900 border-slate-200 cursor-default;
+}
+
+fieldset:disabled input[type="checkbox"],
+fieldset:disabled input[type="radio"] {
+  @apply cursor-default opacity-80;
+}
+
+fieldset:disabled label {
+  @apply cursor-default;
+}
