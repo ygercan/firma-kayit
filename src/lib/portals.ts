@@ -2,6 +2,8 @@ export interface PortalDefinition {
   key: string;
   name: string;
   category: "GİB" | "SGK";
+  logoText: string;
+  accentClass: string;
   url: string;
   description: string;
   fields: {
@@ -17,8 +19,10 @@ export const PORTALS: PortalDefinition[] = [
     key: "dijital_vd",
     name: "Dijital Vergi Dairesi",
     category: "GİB",
+    logoText: "DVD",
+    accentClass: "from-indigo-600 to-blue-700",
     url: "https://dijital.gib.gov.tr/portal",
-    description: "GİB Dijital Vergi Dairesi (e-Beyanname, dilekçe, borç sorgu)",
+    description: "e-Beyanname, dilekçe, borç sorgulama",
     fields: {
       kullanici_adi: {
         label: "Kullanıcı Kodu / VKN / TCKN",
@@ -34,8 +38,10 @@ export const PORTALS: PortalDefinition[] = [
     key: "earsiv",
     name: "e-Arşiv Portalı",
     category: "GİB",
+    logoText: "e-A",
+    accentClass: "from-blue-600 to-sky-700",
     url: "https://earsivportal.efatura.gov.tr/intragiris.html",
-    description: "GİB e-Arşiv Fatura Portalı giriş ekranı",
+    description: "GİB e-Arşiv Fatura Portalı",
     fields: {
       kullanici_adi: {
         label: "Kullanıcı Kodu",
@@ -51,8 +57,10 @@ export const PORTALS: PortalDefinition[] = [
     key: "sgk_isveren",
     name: "SGK İşveren Sistemi",
     category: "SGK",
+    logoText: "SGK",
+    accentClass: "from-teal-600 to-emerald-700",
     url: "https://uyg.sgk.gov.tr/IsverenSistemi",
-    description: "SGK İşveren Sistemi (teşvik, borç, işe giriş/çıkış)",
+    description: "Teşvik, borç, işe giriş/çıkış",
     fields: {
       kullanici_adi: {
         label: "Kullanıcı Adı",
@@ -76,8 +84,10 @@ export const PORTALS: PortalDefinition[] = [
     key: "sgk_ebildirge",
     name: "SGK e-Bildirge",
     category: "SGK",
+    logoText: "e-B",
+    accentClass: "from-emerald-600 to-green-700",
     url: "https://ebildirge.sgk.gov.tr/WPEB/amp/loginldap",
-    description: "SGK klasik e-Bildirge giriş ekranı",
+    description: "Klasik SGK e-Bildirge girişi",
     fields: {
       kullanici_adi: {
         label: "Kullanıcı Adı",
@@ -101,8 +111,10 @@ export const PORTALS: PortalDefinition[] = [
     key: "sgk_ebildirge_v2",
     name: "SGK e-Bildirge V2",
     category: "SGK",
+    logoText: "V2",
+    accentClass: "from-cyan-600 to-teal-700",
     url: "https://ebildirgev2.sgk.gov.tr/",
-    description: "SGK e-Bildirge V2 yeni nesil giriş ekranı",
+    description: "Yeni nesil e-Bildirge V2",
     fields: {
       kullanici_adi: {
         label: "Kullanıcı Adı",
@@ -126,8 +138,10 @@ export const PORTALS: PortalDefinition[] = [
     key: "sgk_evizite",
     name: "SGK e-Vizite",
     category: "SGK",
+    logoText: "e-V",
+    accentClass: "from-sky-600 to-cyan-700",
     url: "https://uyg.sgk.gov.tr/vizite/welcome.do",
-    description: "SGK Çalışılmadığına Dair Bildirim / e-Vizite",
+    description: "Çalışılmadığına dair bildirim",
     fields: {
       kullanici_adi: {
         label: "Kullanıcı Adı",
