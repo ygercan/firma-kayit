@@ -24,9 +24,7 @@ import {
 import { NewFirmModal } from "./components/NewFirmModal";
 import { ServerSettingsModal } from "./components/ServerSettingsModal";
 import { FirmaBilgileriTab } from "./components/tabs/FirmaBilgileriTab";
-import { ModulBilgileriTab } from "./components/tabs/ModulBilgileriTab";
 import { FaaliyetBilgileriTab } from "./components/tabs/FaaliyetBilgileriTab";
-import { BeyannameBilgileriTab } from "./components/tabs/BeyannameBilgileriTab";
 import { SgkIskurTab } from "./components/tabs/SgkIskurTab";
 import {
   BankaHesaplariTab,
@@ -37,10 +35,8 @@ import { HizliGirisTab } from "./components/tabs/HizliGirisTab";
 
 type TabId =
   | "firma"
-  | "modul"
   | "faaliyet"
   | "taseron"
-  | "beyanname"
   | "sgk"
   | "banka"
   | "notlar"
@@ -50,11 +46,9 @@ type StatusFilter = "all" | "active" | "passive";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "firma", label: "Firma Bilgileri" },
-  { id: "modul", label: "Defter / Modül" },
   { id: "faaliyet", label: "Faaliyet" },
   { id: "taseron", label: "Taşeron / Kurumlar" },
-  { id: "beyanname", label: "Beyanname" },
-  { id: "sgk", label: "SGK / İşkur" },
+  { id: "sgk", label: "SGK Bilgileri" },
   { id: "banka", label: "Banka Hesapları" },
   { id: "notlar", label: "Notlar" },
   { id: "hizli_giris", label: "Hızlı Giriş" },
@@ -767,14 +761,8 @@ export default function App() {
                 {activeTab === "firma" && (
                   <FirmaBilgileriTab firm={firm} onChange={updateFirm} />
                 )}
-                {activeTab === "modul" && (
-                  <ModulBilgileriTab firm={firm} onChange={updateFirm} />
-                )}
                 {activeTab === "faaliyet" && (
                   <FaaliyetBilgileriTab firm={firm} onChange={updateFirm} />
-                )}
-                {activeTab === "beyanname" && (
-                  <BeyannameBilgileriTab firm={firm} onChange={updateFirm} />
                 )}
                 {activeTab === "sgk" && (
                   <SgkIskurTab firm={firm} onChange={updateFirm} />

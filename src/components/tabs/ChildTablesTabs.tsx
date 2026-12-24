@@ -40,6 +40,20 @@ export const TaseronTab: React.FC<TabProps> = ({ firm, onRefresh, onError }) => 
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-[12px]">
+        <span>
+          <span className="text-slate-500">Ana Firma:</span>{" "}
+          <strong className="text-blue-900">
+            {firm.unvan_ad || firm.unvan_soyad
+              ? `${firm.unvan_ad} ${firm.unvan_soyad}`.trim()
+              : firm.tanitici_ad}
+          </strong>
+        </span>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+          {firm.subcontractors.length} taşeron / kurum
+        </span>
+      </div>
+
       <form onSubmit={handleAdd} className="section-card grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
         <div className="md:col-span-3">
           <label className="field-label">Kurum / Taşeron Unvanı *</label>

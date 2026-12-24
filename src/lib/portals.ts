@@ -17,7 +17,7 @@ export const PORTALS: PortalDefinition[] = [
     key: "dijital_vd",
     name: "Dijital Vergi Dairesi",
     category: "GİB",
-    url: "https://dijital.gib.gov.tr/portal/login",
+    url: "https://dijital.gib.gov.tr/portal",
     description: "GİB Dijital Vergi Dairesi (e-Beyanname, dilekçe, borç sorgu)",
     fields: {
       kullanici_adi: {
@@ -179,38 +179,47 @@ export function buildAutofillScript(
 
   // Only fills login credential inputs; CAPTCHA is intentionally left to the user.
   return `(function(){
-    var fields = ${serialized};
-    function setNativeValue(el, val) {
-      var proto = Object.getPrototypeOf(el);
-      var setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set ||
-                   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      if (setter) setter.call(el, val); else el.value = val;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    function tryFill() {
-      var filled = 0;
-      fields.forEach(function(item) {
-        for (var i = 0; i < item.selectors.length; i++) {
-          var el = document.querySelector(item.selectors[i]);
-          if (el && !el.disabled && el.offsetParent !== null) {
-            if (!el.value) { setNativeValue(el, item.value); }
-            filled++;
-            break;
-          }
-        }
-      });
-      return filled;
-    }
-    var attempts = 0;
-    var timer = setInterval(function() {
-      attempts++;
-      var count = tryFill();
-      if (count >= fields.length || attempts >= 20) {
-        clearInterval(timer);
+    try {
+      var fields = ${serialized};
+      function setNativeValue(el, val) {
+        try {
+          var proto = Object.getPrototypeOf(el);
+          var desc = Object.getOwnPropertyDescriptor(proto, 'value') ||
+                     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+          if (desc && desc.set) desc.set.call(el, val); else el.value = val;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        } catch (err) {}
       }
-    }, 450);
-    window.addEventListener('DOMContentLoaded', tryFill);
-    window.addEventListener('load', tryFill);
+      function tryFill() {
+        try {
+          if (!document || !document.body) return 0;
+          var filled = 0;
+          fields.forEach(function(item) {
+            for (var i = 0; i < item.selectors.length; i++) {
+              var el = document.querySelector(item.selectors[i]);
+              if (el && !el.disabled && el.offsetParent !== null) {
+                if (!el.value) { setNativeValue(el, item.value); }
+                filled++;
+                break;
+              }
+            }
+          });
+          return filled;
+        } catch (err) {
+          return 0;
+        }
+      }
+      var attempts = 0;
+      var timer = setInterval(function() {
+        attempts++;
+        var count = tryFill();
+        if (count >= fields.length || attempts >= 20) {
+          clearInterval(timer);
+        }
+      }, 500);
+      window.addEventListener('DOMContentLoaded', tryFill);
+      window.addEventListener('load', tryFill);
+    } catch (e) {}
   })();`;
 }
