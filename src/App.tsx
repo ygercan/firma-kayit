@@ -661,7 +661,7 @@ export default function App() {
                 style={{ color: "var(--lg-text-soft)" }}
                 data-tauri-drag-region
               >
-                v0.8.3 • Ofis İçi
+                v0.9.0 • Ofis İçi
               </span>
             </div>
           </div>
