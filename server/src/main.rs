@@ -2,11 +2,15 @@ mod admin_ui;
 mod config;
 mod db;
 mod models;
+mod updater;
 
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
-    response::{Html, IntoResponse},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        Html, IntoResponse,
+    },
     routing::{delete, get, post},
     Json, Router,
 };
@@ -17,22 +21,42 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    convert::Infallible,
     net::SocketAddr,
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{broadcast, oneshot};
+use tokio_stream::{wrappers::BroadcastStream, StreamExt as _};
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
 
-#[cfg(windows)]
 const SERVICE_NAME: &str = "FirmaKayitServer";
+const DISCOVERY_PORT: u16 = 8788;
 
 struct AppState {
     conn: Mutex<Connection>,
     db_path: PathBuf,
     config_path: PathBuf,
     config: Mutex<ServerConfig>,
+    events_tx: broadcast::Sender<String>,
+}
+
+fn emit_event(state: &AppState, action: &str, firm_id: &str) {
+    let payload = json!({
+        "type": "firms_changed",
+        "action": action,
+        "firm_id": firm_id,
+        "ts": Utc::now().to_rfc3339(),
+    });
+    let _ = state.events_tx.send(payload.to_string());
+}
+
+fn log_event(state: &AppState, msg: &str) {
+    if let Ok(cfg) = state.config.lock() {
+        append_log(&cfg.log_path(), msg);
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +86,67 @@ fn internal_err<E: std::fmt::Display>(err: E) -> (StatusCode, Json<Value>) {
 
 async fn admin_page() -> Html<&'static str> {
     Html(admin_ui::ADMIN_HTML)
+}
+
+async fn events_sse(
+    State(state): State<Arc<AppState>>,
+) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+    let rx = state.events_tx.subscribe();
+    let stream = BroadcastStream::new(rx).filter_map(|msg| match msg {
+        Ok(data) => Some(Ok(Event::default().data(data))),
+        Err(_) => None,
+    });
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("ping"),
+    )
+}
+
+async fn update_check_api() -> Result<Json<updater::UpdateCheckResult>, (StatusCode, Json<Value>)> {
+    let res = updater::check_latest_release()
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(res))
+}
+
+async fn update_apply_api(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let info = updater::check_latest_release()
+        .await
+        .map_err(internal_err)?;
+    if !info.has_update {
+        return Ok(Json(json!({
+            "ok": true,
+            "updated": false,
+            "message": format!("Sunucu zaten güncel (v{}).", info.current_version),
+        })));
+    }
+    let Some(dl_url) = info.download_url else {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": format!("Release içinde '{}' dosyası bulunamadı.", info.asset_name)
+            })),
+        ));
+    };
+
+    log_event(
+        &state,
+        &format!("Güncelleme indiriliyor: v{} -> v{}", info.current_version, info.latest_version),
+    );
+    let msg = updater::download_and_schedule_update(&dl_url, SERVICE_NAME)
+        .await
+        .map_err(internal_err)?;
+    log_event(&state, &msg);
+
+    Ok(Json(json!({
+        "ok": true,
+        "updated": true,
+        "latest_version": info.latest_version,
+        "message": msg,
+    })))
 }
 
 async fn get_config_api(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -484,6 +569,7 @@ async fn create_firm(
         &log_path,
         &format!("Firma eklendi: {} (VKN: {})", created.tanitici_ad, created.vkn),
     );
+    emit_event(&state, "create", &created.id);
 
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -596,6 +682,7 @@ async fn update_firm(
         &log_path,
         &format!("Firma güncellendi: {} (v{})", updated.tanitici_ad, updated.version),
     );
+    emit_event(&state, "update", &updated.id);
 
     Ok(Json(updated))
 }
@@ -637,6 +724,7 @@ async fn delete_firm(
             id
         ),
     );
+    emit_event(&state, "delete", &id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -868,11 +956,13 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
     let conn = Connection::open(&db_path).map_err(|e| format!("SQLite açılamadı: {}", e))?;
     db::init_db(&conn).map_err(|e| format!("Şema oluşturulamadı: {}", e))?;
 
+    let (events_tx, _) = broadcast::channel::<String>(128);
     let state = Arc::new(AppState {
         conn: Mutex::new(conn),
         db_path: db_path.clone(),
         config_path,
         config: Mutex::new(cfg),
+        events_tx,
     });
 
     let cors = CorsLayer::new()
@@ -883,6 +973,9 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
     let app = Router::new()
         .route("/", get(admin_page))
         .route("/admin", get(admin_page))
+        .route("/api/events", get(events_sse))
+        .route("/api/update/check", get(update_check_api))
+        .route("/api/update/apply", post(update_apply_api))
         .route("/api/config", get(get_config_api).put(update_config_api))
         .route("/api/logs", get(get_logs_api))
         .route("/api/health", get(health))
@@ -900,23 +993,53 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         .route("/api/firms/:id/subcontractors", post(add_subcontractor))
         .route("/api/firms/:id/subcontractors/:sub_id", delete(delete_subcontractor))
         .layer(cors)
-        .with_state(state);
+        .with_state(state.clone());
 
     let addr: SocketAddr = bind
         .parse()
         .map_err(|e| format!("Geçersiz bind adresi '{}': {}", bind, e))?;
 
+    let discovery_state = state.clone();
+    let http_port = addr.port();
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     rt.block_on(async move {
+        tokio::spawn(async move {
+            let bind_udp = format!("0.0.0.0:{}", DISCOVERY_PORT);
+            let Ok(sock) = tokio::net::UdpSocket::bind(&bind_udp).await else {
+                return;
+            };
+            let mut buf = [0u8; 256];
+            while let Ok((len, peer)) = sock.recv_from(&mut buf).await {
+                let msg = std::str::from_utf8(&buf[..len]).unwrap_or("").trim();
+                if msg == "FIRMA_DISCOVER" {
+                    let total_firms: i64 = discovery_state
+                        .conn
+                        .lock()
+                        .ok()
+                        .and_then(|c| c.query_row("SELECT COUNT(*) FROM firms", [], |r| r.get(0)).ok())
+                        .unwrap_or(0);
+                    let reply = json!({
+                        "service": "firma-server",
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "port": http_port,
+                        "total_firms": total_firms,
+                    })
+                    .to_string();
+                    let _ = sock.send_to(reply.as_bytes(), peer).await;
+                }
+            }
+        });
+
         let listener = tokio::net::TcpListener::bind(addr)
             .await
             .map_err(|e| format!("Port açılamadı ({}): {}", addr, e))?;
         append_log(
             &log_path,
             &format!(
-                "firma-server v{} başlatıldı: http://{} (DB: {})",
+                "firma-server v{} başlatıldı: http://{} (UDP discovery: {}, DB: {})",
                 env!("CARGO_PKG_VERSION"),
                 addr,
+                DISCOVERY_PORT,
                 db_path.display()
             ),
         );
@@ -1069,7 +1192,7 @@ mod win_svc {
             .args(["failure", SERVICE_NAME, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000"])
             .status();
 
-        // Firewall kuralı
+        // Firewall kuralları (TCP HTTP + UDP Discovery)
         let port_num = cfg.bind.split(':').last().unwrap_or("8787");
         let _ = Command::new("netsh")
             .args([
@@ -1082,6 +1205,19 @@ mod win_svc {
                 "action=allow",
                 "protocol=TCP",
                 &format!("localport={}", port_num),
+            ])
+            .status();
+        let _ = Command::new("netsh")
+            .args([
+                "advfirewall",
+                "firewall",
+                "add",
+                "rule",
+                "name=FirmaKayitServerUDP",
+                "dir=in",
+                "action=allow",
+                "protocol=UDP",
+                &format!("localport={}", DISCOVERY_PORT),
             ])
             .status();
 

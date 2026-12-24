@@ -1,9 +1,166 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DiscoveredServer {
+    ip: String,
+    port: u16,
+    url: String,
+    version: String,
+    total_firms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DiagnosticsResult {
+    reachable: bool,
+    host: String,
+    port: u16,
+    latency_ms: u64,
+    detail: String,
+}
+
+#[tauri::command]
+fn discover_servers() -> Vec<DiscoveredServer> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+
+    let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else {
+        return found;
+    };
+    let _ = sock.set_broadcast(true);
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(350)));
+
+    let payload = b"FIRMA_DISCOVER";
+    let _ = sock.send_to(payload, "255.255.255.255:8788");
+
+    let start = Instant::now();
+    let mut buf = [0u8; 512];
+    while start.elapsed() < Duration::from_millis(1400) {
+        match sock.recv_from(&mut buf) {
+            Ok((len, peer)) => {
+                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&buf[..len]) {
+                    if json.get("service").and_then(|v| v.as_str()) == Some("firma-server") {
+                        let ip = peer.ip().to_string();
+                        let port = json.get("port").and_then(|v| v.as_u64()).unwrap_or(8787) as u16;
+                        let url = format!("http://{}:{}", ip, port);
+                        if seen.insert(url.clone()) {
+                            found.push(DiscoveredServer {
+                                ip,
+                                port,
+                                url,
+                                version: json
+                                    .get("version")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("?")
+                                    .to_string(),
+                                total_firms: json
+                                    .get("total_firms")
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0),
+                            });
+                        }
+                    }
+                }
+            }
+            Err(_) => continue,
+        }
+    }
+
+    found
+}
+
+#[tauri::command]
+fn diagnose_server(url: String) -> DiagnosticsResult {
+    let cleaned = url
+        .trim()
+        .trim_start_matches("http://")
+        .trim_start_matches("https://");
+    let host_port = cleaned.split('/').next().unwrap_or("");
+    let (host, port) = if let Some((h, p)) = host_port.rsplit_once(':') {
+        (h.to_string(), p.parse::<u16>().unwrap_or(8787))
+    } else {
+        (host_port.to_string(), 80)
+    };
+
+    if host.is_empty() {
+        return DiagnosticsResult {
+            reachable: false,
+            host,
+            port,
+            latency_ms: 0,
+            detail: "Geçersiz sunucu adresi.".to_string(),
+        };
+    }
+
+    let addr_str = format!("{}:{}", host, port);
+    let addrs: Vec<_> = match addr_str.to_socket_addrs() {
+        Ok(it) => it.collect(),
+        Err(e) => {
+            return DiagnosticsResult {
+                reachable: false,
+                host,
+                port,
+                latency_ms: 0,
+                detail: format!("Adres çözümlenemedi ({}).", e),
+            }
+        }
+    };
+
+    let start = Instant::now();
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, Duration::from_millis(2500)) {
+            Ok(_) => {
+                let latency_ms = start.elapsed().as_millis() as u64;
+                return DiagnosticsResult {
+                    reachable: true,
+                    host,
+                    port,
+                    latency_ms,
+                    detail: format!("TCP portu açık ({}:{} • {} ms).", addr.ip(), port, latency_ms),
+                };
+            }
+            Err(e) => {
+                let kind = e.kind();
+                let msg = match kind {
+                    std::io::ErrorKind::ConnectionRefused => format!(
+                        "Sunucuya ulaşıldı fakat {} portu kapalı veya servis çalışmıyor.",
+                        port
+                    ),
+                    std::io::ErrorKind::TimedOut => format!(
+                        "Zaman aşımı: {} adresine veya {} portuna ulaşılamıyor (VPN / güvenlik duvarı engeli olabilir).",
+                        host, port
+                    ),
+                    _ => format!("TCP bağlantı hatası ({}:{}): {}", host, port, e),
+                };
+                return DiagnosticsResult {
+                    reachable: false,
+                    host,
+                    port,
+                    latency_ms: start.elapsed().as_millis() as u64,
+                    detail: msg,
+                };
+            }
+        }
+    }
+
+    DiagnosticsResult {
+        reachable: false,
+        host,
+        port,
+        latency_ms: 0,
+        detail: "Sunucu adresi bulunamadı.".to_string(),
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![discover_servers, diagnose_server])
         .run(tauri::generate_context!())
         .expect("Tauri uygulaması başlatılamadı");
 }

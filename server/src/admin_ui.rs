@@ -7,7 +7,7 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f1f5f9; color: #0f172a; }
-    .wrap { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+    .wrap { max-width: 920px; margin: 24px auto; padding: 0 16px; }
     .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
     h1 { margin: 0 0 4px; font-size: 18px; color: #1e3a8a; }
     h2 { margin: 0 0 12px; font-size: 14px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; color: #1e40af; }
@@ -20,9 +20,13 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
     input { width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 5px; font-family: Consolas, monospace; font-size: 12px; margin-bottom: 10px; }
     button, .btn { display: inline-block; padding: 7px 14px; border: 1px solid transparent; border-radius: 5px; background: #1d4ed8; color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; text-decoration: none; }
     button:hover, .btn:hover { background: #1e40af; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .btn-ok { background: #059669; }
+    .btn-ok:hover { background: #047857; }
     .btn-sec { background: #fff; color: #0f172a; border-color: #cbd5e1; }
     .btn-sec:hover { background: #f8fafc; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
     pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 6px; font-size: 11px; max-height: 260px; overflow: auto; white-space: pre-wrap; margin: 0; }
     .msg { padding: 8px 12px; border-radius: 5px; font-size: 12px; margin-top: 10px; display: none; }
     .msg.ok { display: block; background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
@@ -35,9 +39,12 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
         <h1>Firma Kayıt Sunucu Paneli</h1>
-        <div class="sub">Arka plan servisi yönetim ve veri klasörü ayarları</div>
+        <div class="sub">Arka plan servisi • Canlı senkron (SSE) • UDP Discovery (8788)</div>
       </div>
-      <span class="badge" id="statusBadge">Çalışıyor</span>
+      <div class="row">
+        <span class="badge badge-warn" id="liveBadge">Bağlanıyor...</span>
+        <span class="badge" id="statusBadge">Çalışıyor</span>
+      </div>
     </div>
 
     <div class="card">
@@ -48,6 +55,18 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
         <div class="stat"><div class="k">Dinlenen Adres</div><div class="v" id="sBind" style="font-size:13px;">-</div></div>
         <div class="stat"><div class="k">Ayar Dosyası</div><div class="v" id="sCfg" style="font-size:11px;font-family:monospace;overflow-wrap:anywhere;font-weight:600;">-</div></div>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Sunucu Güncelleme (GitHub Releases)</h2>
+      <div class="row" style="justify-content:space-between;">
+        <div class="sub" id="updText">Güncelleme durumu kontrol ediliyor...</div>
+        <div class="row">
+          <button type="button" class="btn-sec" id="btnCheckUpd">Güncelleme Kontrol Et</button>
+          <button type="button" class="btn-ok" id="btnApplyUpd" style="display:none;">Güncelle ve Yeniden Başlat</button>
+        </div>
+      </div>
+      <div class="msg" id="updMsg"></div>
     </div>
 
     <div class="card">
@@ -68,7 +87,7 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
         </div>
         <div class="msg" id="msg"></div>
       </form>
-      <p class="sub" style="margin-top:10px;">Not: Veri klasörü veya port değiştirildiğinde mevcut <code>firma-kayit.db</code> otomatik yeni klasöre kopyalanır (yeni klasörde yoksa). Değişikliğin tam aktif olması için Windows Servisi'ni yeniden başlatın (<code>Restart-Service FirmaKayitServer</code>).</p>
+      <p class="sub" style="margin-top:10px;">Not: Güncelleme sırasında <code>firma-kayit.db</code> ve <code>config.json</code> dosyalarına dokunulmaz, eski exe <code>.bak</code> olarak yedeklenir.</p>
     </div>
 
     <div class="card">
@@ -86,6 +105,13 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
       document.getElementById('sVer').textContent = 'v' + h.version;
       document.getElementById('sFirms').textContent = h.total_firms;
     }
+    async function loadLogs() {
+      const l = await fetch('/api/logs').then(r => r.json());
+      document.getElementById('logs').textContent = l.lines.join('\n');
+    }
+    async function refreshAll() {
+      await Promise.all([loadStatus(), loadLogs()]);
+    }
     async function load() {
       await loadStatus();
       const c = await fetch('/api/config').then(r => r.json());
@@ -96,19 +122,55 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
       document.getElementById('logFile').value = c.config.log_file;
       document.getElementById('bind').value = c.config.bind;
       await loadLogs();
+      checkUpdate(true);
     }
-    async function loadLogs() {
-      const l = await fetch('/api/logs').then(r => r.json());
-      document.getElementById('logs').textContent = l.lines.join('\n');
-    }
-    async function refreshAll() {
-      await Promise.all([loadStatus(), loadLogs()]);
-    }
-    function showMsg(ok, text) {
-      const el = document.getElementById('msg');
+    function showElMsg(id, ok, text) {
+      const el = document.getElementById(id);
       el.className = 'msg ' + (ok ? 'ok' : 'err');
       el.textContent = text;
     }
+    async function checkUpdate(silent) {
+      const btn = document.getElementById('btnCheckUpd');
+      const applyBtn = document.getElementById('btnApplyUpd');
+      const txt = document.getElementById('updText');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/update/check');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Kontrol hatası');
+        if (data.has_update) {
+          txt.innerHTML = 'Yeni sürüm mevcut: <strong>v' + data.latest_version + '</strong> (mevcut: v' + data.current_version + ')';
+          applyBtn.textContent = 'v' + data.latest_version + ' Sürümüne Güncelle';
+          applyBtn.style.display = 'inline-block';
+        } else {
+          txt.textContent = 'Sunucu güncel (v' + data.current_version + ').';
+          applyBtn.style.display = 'none';
+          if (!silent) showElMsg('updMsg', true, 'Sunucu en güncel sürümde.');
+        }
+      } catch (e) {
+        txt.textContent = 'Güncelleme kontrol edilemedi.';
+        if (!silent) showElMsg('updMsg', false, e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    document.getElementById('btnCheckUpd').addEventListener('click', () => checkUpdate(false));
+    document.getElementById('btnApplyUpd').addEventListener('click', async () => {
+      const applyBtn = document.getElementById('btnApplyUpd');
+      applyBtn.disabled = true;
+      applyBtn.textContent = 'İndiriliyor...';
+      try {
+        const res = await fetch('/api/update/apply', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Güncelleme hatası');
+        showElMsg('updMsg', true, data.message || 'Güncelleme başlatıldı, birkaç saniye sonra sayfa yenilenecek.');
+        setTimeout(() => location.reload(), 9000);
+      } catch (e) {
+        showElMsg('updMsg', false, e.message);
+        applyBtn.disabled = false;
+        applyBtn.textContent = 'Tekrar Dene';
+      }
+    });
     document.getElementById('cfgForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const body = {
@@ -124,25 +186,44 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
       });
       const data = await res.json();
       if (res.ok) {
-        showMsg(true, data.message || 'Ayarlar kaydedildi.');
+        showElMsg('msg', true, data.message || 'Ayarlar kaydedildi.');
         load();
       } else {
-        showMsg(false, data.error || 'Hata oluştu.');
+        showElMsg('msg', false, data.error || 'Hata oluştu.');
       }
     });
     document.getElementById('btnSaveBackup').addEventListener('click', async () => {
       const res = await fetch('/api/backup/save', { method: 'POST' });
       const data = await res.json();
       if (res.ok) {
-        showMsg(true, 'Yedek alındı: ' + data.path);
+        showElMsg('msg', true, 'Yedek alındı: ' + data.path);
         refreshAll();
       } else {
-        showMsg(false, data.error || 'Yedek alınamadı.');
+        showElMsg('msg', false, data.error || 'Yedek alınamadı.');
       }
     });
     document.getElementById('btnRefreshLogs').addEventListener('click', refreshAll);
+
+    // Canlı SSE bağlantısı
+    function connectSSE() {
+      const live = document.getElementById('liveBadge');
+      const es = new EventSource('/api/events');
+      es.onopen = () => {
+        live.textContent = 'Canlı (SSE)';
+        live.className = 'badge';
+      };
+      es.onmessage = () => {
+        refreshAll();
+      };
+      es.onerror = () => {
+        live.textContent = 'Yeniden bağlanıyor...';
+        live.className = 'badge badge-warn';
+      };
+    }
+
     load();
-    setInterval(refreshAll, 5000);
+    connectSSE();
+    setInterval(refreshAll, 15000);
   </script>
 </body>
 </html>
