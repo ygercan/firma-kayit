@@ -70,7 +70,6 @@ pub struct FirmDetail {
     pub vkn: String,
     pub tckn: String,
     pub sube_adi: String,
-    pub sube_unvani: String,
     pub mukellefiyet_turu: String,
     pub defter_turu: String,
     pub e_defter: bool,
@@ -80,9 +79,7 @@ pub struct FirmDetail {
     pub created_at: String,
     pub updated_at: String,
     pub firma_bilgileri: Value,
-    pub modul_bilgileri: Value,
     pub faaliyet_bilgileri: Value,
-    pub beyanname_bilgileri: Value,
     pub sgk_iskur_bilgileri: Value,
     pub branches: Vec<Branch>,
     pub bank_accounts: Vec<BankAccount>,
@@ -104,8 +101,6 @@ pub struct UpsertFirmPayload {
     #[serde(default)]
     pub sube_adi: String,
     #[serde(default)]
-    pub sube_unvani: String,
-    #[serde(default)]
     pub mukellefiyet_turu: String,
     #[serde(default = "default_defter_turu")]
     pub defter_turu: String,
@@ -120,11 +115,7 @@ pub struct UpsertFirmPayload {
     #[serde(default = "empty_object")]
     pub firma_bilgileri: Value,
     #[serde(default = "empty_object")]
-    pub modul_bilgileri: Value,
-    #[serde(default = "empty_object")]
     pub faaliyet_bilgileri: Value,
-    #[serde(default = "empty_object")]
-    pub beyanname_bilgileri: Value,
     #[serde(default = "empty_object")]
     pub sgk_iskur_bilgileri: Value,
 }

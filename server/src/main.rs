@@ -361,10 +361,9 @@ fn fetch_firm_detail(conn: &Connection, id: &str) -> Result<Option<FirmDetail>, 
     let firm_opt = conn
         .query_row(
             r#"SELECT id, tanitici_ad, unvan_ad, unvan_soyad, vkn, tckn,
-                      sube_adi, sube_unvani, mukellefiyet_turu, defter_turu,
+                      sube_adi, mukellefiyet_turu, defter_turu,
                       e_defter, serbest_meslek, aktif, version, created_at, updated_at,
-                      firma_bilgileri, modul_bilgileri, faaliyet_bilgileri,
-                      beyanname_bilgileri, sgk_iskur_bilgileri
+                      firma_bilgileri, faaliyet_bilgileri, sgk_iskur_bilgileri
                FROM firms WHERE id = ?1"#,
             params![id],
             |r| {
@@ -376,20 +375,17 @@ fn fetch_firm_detail(conn: &Connection, id: &str) -> Result<Option<FirmDetail>, 
                     vkn: r.get(4)?,
                     tckn: r.get(5)?,
                     sube_adi: r.get(6)?,
-                    sube_unvani: r.get(7)?,
-                    mukellefiyet_turu: r.get(8)?,
-                    defter_turu: r.get(9)?,
-                    e_defter: r.get::<_, i64>(10)? != 0,
-                    serbest_meslek: r.get::<_, i64>(11)? != 0,
-                    aktif: r.get::<_, i64>(12)? != 0,
-                    version: r.get(13)?,
-                    created_at: r.get(14)?,
-                    updated_at: r.get(15)?,
-                    firma_bilgileri: parse_json(r.get(16)?),
-                    modul_bilgileri: parse_json(r.get(17)?),
-                    faaliyet_bilgileri: parse_json(r.get(18)?),
-                    beyanname_bilgileri: parse_json(r.get(19)?),
-                    sgk_iskur_bilgileri: parse_json(r.get(20)?),
+                    mukellefiyet_turu: r.get(7)?,
+                    defter_turu: r.get(8)?,
+                    e_defter: r.get::<_, i64>(9)? != 0,
+                    serbest_meslek: r.get::<_, i64>(10)? != 0,
+                    aktif: r.get::<_, i64>(11)? != 0,
+                    version: r.get(12)?,
+                    created_at: r.get(13)?,
+                    updated_at: r.get(14)?,
+                    firma_bilgileri: parse_json(r.get(15)?),
+                    faaliyet_bilgileri: parse_json(r.get(16)?),
+                    sgk_iskur_bilgileri: parse_json(r.get(17)?),
                     branches: Vec::new(),
                     bank_accounts: Vec::new(),
                     notes: Vec::new(),
@@ -511,15 +507,14 @@ async fn create_firm(
     conn.execute(
         r#"INSERT INTO firms (
             id, tanitici_ad, unvan_ad, unvan_soyad, vkn, tckn,
-            sube_adi, sube_unvani, mukellefiyet_turu, defter_turu,
+            sube_adi, mukellefiyet_turu, defter_turu,
             e_defter, serbest_meslek, aktif, version, created_at, updated_at,
-            firma_bilgileri, modul_bilgileri, faaliyet_bilgileri,
-            beyanname_bilgileri, sgk_iskur_bilgileri
+            firma_bilgileri, faaliyet_bilgileri, sgk_iskur_bilgileri
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6,
-            ?7, ?8, ?9, ?10,
-            ?11, ?12, ?13, 1, ?14, ?14,
-            ?15, ?16, ?17, ?18, ?19
+            ?7, ?8, ?9,
+            ?10, ?11, ?12, 1, ?13, ?13,
+            ?14, ?15, ?16
         )"#,
         params![
             id,
@@ -529,7 +524,6 @@ async fn create_firm(
             payload.vkn.trim(),
             payload.tckn.trim(),
             sube,
-            payload.sube_unvani.trim(),
             payload.mukellefiyet_turu.trim(),
             payload.defter_turu.trim(),
             payload.e_defter as i64,
@@ -537,22 +531,15 @@ async fn create_firm(
             payload.aktif as i64,
             now,
             payload.firma_bilgileri.to_string(),
-            payload.modul_bilgileri.to_string(),
             payload.faaliyet_bilgileri.to_string(),
-            payload.beyanname_bilgileri.to_string(),
             payload.sgk_iskur_bilgileri.to_string(),
         ],
     )
     .map_err(internal_err)?;
 
     conn.execute(
-        "INSERT INTO branches (id, firm_id, kod, ad, unvan, adres) VALUES (?1, ?2, '1', ?3, ?4, '')",
-        params![
-            Uuid::new_v4().to_string(),
-            id,
-            sube,
-            payload.sube_unvani.trim()
-        ],
+        "INSERT INTO branches (id, firm_id, kod, ad, unvan, adres) VALUES (?1, ?2, '1', ?3, '', '')",
+        params![Uuid::new_v4().to_string(), id, sube],
     )
     .map_err(internal_err)?;
 
@@ -623,20 +610,17 @@ async fn update_firm(
                 vkn = ?4,
                 tckn = ?5,
                 sube_adi = ?6,
-                sube_unvani = ?7,
-                mukellefiyet_turu = ?8,
-                defter_turu = ?9,
-                e_defter = ?10,
-                serbest_meslek = ?11,
-                aktif = ?12,
+                mukellefiyet_turu = ?7,
+                defter_turu = ?8,
+                e_defter = ?9,
+                serbest_meslek = ?10,
+                aktif = ?11,
                 version = version + 1,
-                updated_at = ?13,
-                firma_bilgileri = ?14,
-                modul_bilgileri = ?15,
-                faaliyet_bilgileri = ?16,
-                beyanname_bilgileri = ?17,
-                sgk_iskur_bilgileri = ?18
-               WHERE id = ?19 AND version = ?20"#,
+                updated_at = ?12,
+                firma_bilgileri = ?13,
+                faaliyet_bilgileri = ?14,
+                sgk_iskur_bilgileri = ?15
+               WHERE id = ?16 AND version = ?17"#,
             params![
                 tanitici,
                 payload.unvan_ad.trim(),
@@ -644,7 +628,6 @@ async fn update_firm(
                 payload.vkn.trim(),
                 payload.tckn.trim(),
                 payload.sube_adi.trim(),
-                payload.sube_unvani.trim(),
                 payload.mukellefiyet_turu.trim(),
                 payload.defter_turu.trim(),
                 payload.e_defter as i64,
@@ -652,9 +635,7 @@ async fn update_firm(
                 payload.aktif as i64,
                 now,
                 payload.firma_bilgileri.to_string(),
-                payload.modul_bilgileri.to_string(),
                 payload.faaliyet_bilgileri.to_string(),
-                payload.beyanname_bilgileri.to_string(),
                 payload.sgk_iskur_bilgileri.to_string(),
                 id,
                 curr_ver,

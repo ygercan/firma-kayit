@@ -79,20 +79,9 @@ export const NewFirmModal: React.FC<Props> = ({ open, onClose, onCreate }) => {
         ...payload.firma_bilgileri,
         vergi_dairesi: form.vergi_dairesi.trim(),
         vd_kodu: form.vd_kodu.trim(),
-        il: form.il.trim(),
-        ilce: form.ilce.trim(),
         tel_no: form.tel_no.trim(),
         eposta: form.eposta.trim(),
         adres: form.adres.trim(),
-      };
-      payload.modul_bilgileri = {
-        ...payload.modul_bilgileri,
-        moduller: {
-          ...payload.modul_bilgileri.moduller,
-          genel_muhasebe: form.defter_turu === "Genel Muhasebe",
-          isletme_defteri: form.defter_turu === "İşletme Defteri",
-          e_defter: form.e_defter,
-        },
       };
 
       await onCreate(payload);
