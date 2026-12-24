@@ -108,7 +108,7 @@ export default function App() {
       return "light";
     }
   });
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerPinned, setDrawerPinned] = useState(false);
 
   useEffect(() => {
@@ -706,14 +706,35 @@ export default function App() {
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
 
-          <a
-            href={api.backupUrl()}
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await fetch(api.backupUrl());
+                if (!res.ok) throw new Error(`Sunucu hatası (${res.status})`);
+                const blob = await res.blob();
+                const cd = res.headers.get("content-disposition") || "";
+                const match = cd.match(/filename="([^"]+)"/i);
+                const filename = match?.[1] || `firma-kayit-yedek-${new Date().toISOString().slice(0, 16).replace("T", "-").replace(":", "")}.db`;
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                showToast("ok", `Yedek indirildi: ${filename}`);
+              } catch (err: any) {
+                showToast("err", `Yedek alınamadı: ${err.message || err}`);
+              }
+            }}
             className="glass-btn flex items-center gap-1 px-2 py-1.5 text-[11.5px]"
             title="Veritabanı Yedeği İndir"
           >
             <Download className="h-3.5 w-3.5" />
             <span className="hidden lg:inline">Yedek</span>
-          </a>
+          </button>
 
           <button
             type="button"
@@ -1120,33 +1141,6 @@ export default function App() {
           )}
         </section>
       </div>
-
-      {/* Alt Durum Çubuğu */}
-      <footer className="glass-footer flex shrink-0 flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 text-[11px]">
-        <div className="flex flex-wrap items-center gap-4">
-          <span>
-            Toplam: <strong>{stats.toplam_defter}</strong>
-          </span>
-          <span>
-            Aktif: <strong>{stats.aktif_firma}</strong>
-          </span>
-          <span>
-            Genel Muhasebe: <strong>{stats.genel_muhasebe}</strong>
-          </span>
-          <span>
-            E-Defter: <strong>{stats.e_defter}</strong>
-          </span>
-          <span>
-            İşletme: <strong>{stats.isletme}</strong>
-          </span>
-          <span>
-            Serbest Meslek: <strong>{stats.serbest_meslek}</strong>
-          </span>
-        </div>
-        <span className="font-mono" style={{ color: "var(--lg-text-soft)" }}>
-          {getServerUrl()}
-        </span>
-      </footer>
 
       {/* Yeni Firma Popup Modal */}
       <NewFirmModal
