@@ -157,7 +157,7 @@ fn diagnose_server(url: String) -> DiagnosticsResult {
 }
 
 #[tauri::command]
-fn open_portal_window(
+async fn open_portal_window(
     app: tauri::AppHandle,
     label: String,
     title: String,
@@ -173,6 +173,7 @@ fn open_portal_window(
 
     if let Some(existing) = app.get_webview_window(&safe_label) {
         let _ = existing.close();
+        std::thread::sleep(std::time::Duration::from_millis(180));
     }
 
     let parsed_url = url.parse().map_err(|e| format!("Geçersiz URL: {}", e))?;

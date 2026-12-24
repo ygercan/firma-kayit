@@ -21,7 +21,7 @@ export const PORTALS: PortalDefinition[] = [
     category: "GİB",
     logoText: "DVD",
     accentClass: "from-indigo-600 to-blue-700",
-    url: "https://dijital.gib.gov.tr/portal",
+    url: "https://dijital.gib.gov.tr/portal/login",
     description: "e-Beyanname, dilekçe, borç sorgulama",
     fields: {
       kullanici_adi: {
