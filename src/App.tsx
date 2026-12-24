@@ -387,7 +387,7 @@ export default function App() {
               Firma Kayıt Sistemi
             </h1>
             <span className="hidden sm:inline text-[11px] text-slate-400">
-              v0.7.0 • Ofis İçi
+              v0.7.1 • Ofis İçi
             </span>
           </div>
         </div>

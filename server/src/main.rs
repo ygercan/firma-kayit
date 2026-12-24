@@ -1161,12 +1161,14 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
 
         let server = axum::serve(listener, app);
         if let Some(rx) = shutdown_rx {
-            server
-                .with_graceful_shutdown(async {
-                    let _ = rx.await;
-                })
-                .await
-                .map_err(|e| e.to_string())?;
+            tokio::select! {
+                res = server => {
+                    res.map_err(|e| e.to_string())?;
+                }
+                _ = rx => {
+                    append_log(&log_path, "Kapatma sinyali alındı, bağlantılar sonlandırılıyor...");
+                }
+            }
         } else {
             server.await.map_err(|e| e.to_string())?;
         }

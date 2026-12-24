@@ -171,9 +171,13 @@ fn schedule_replace(exe_path: &Path, staged_path: &Path, service_name: &str) -> 
          sc query {svc} | find \"STOPPED\" >nul\r\n\
          if %errorlevel%==0 goto doreplace\r\n\
          set /a TRIES+=1\r\n\
-         if %TRIES% GEQ 20 goto doreplace\r\n\
+         if %TRIES% GEQ 10 goto forcekill\r\n\
          ping -n 2 127.0.0.1 >nul\r\n\
          goto waitstop\r\n\
+         :forcekill\r\n\
+         echo [%DATE% %TIME%] Zorla durduruluyor (taskkill) >> \"%LOG%\"\r\n\
+         taskkill /F /IM \"{exename}\" >> \"%LOG%\" 2>&1\r\n\
+         ping -n 2 127.0.0.1 >nul\r\n\
          :doreplace\r\n\
          ping -n 2 127.0.0.1 >nul\r\n\
          copy /Y \"{exe}\" \"{bak}\" >> \"%LOG%\" 2>&1\r\n\
@@ -192,6 +196,7 @@ fn schedule_replace(exe_path: &Path, staged_path: &Path, service_name: &str) -> 
         log = log_path.to_string_lossy(),
         svc = service_name,
         exe = exe_path.to_string_lossy(),
+        exename = exe_path.file_name().and_then(|n| n.to_str()).unwrap_or("firma-server-windows-x64.exe"),
         bak = bak_path.to_string_lossy(),
         staged = staged_path.to_string_lossy(),
     );
