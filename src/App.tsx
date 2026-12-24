@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowUpCircle,
   Building2,
   Database,
   Download,
@@ -11,7 +12,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import type { Update } from "@tauri-apps/plugin-updater";
 import { api, getServerUrl, setServerUrl } from "./lib/api";
+import { checkForAppUpdate, installAndRelaunch, isTauriRuntime } from "./lib/updater";
 import {
   createEmptyFirm,
   type FirmDetail,
@@ -79,6 +82,10 @@ export default function App() {
   const [urlDraft, setUrlDraft] = useState(getServerUrl());
   const [newBranch, setNewBranch] = useState({ kod: "", ad: "" });
   const [addingBranch, setAddingBranch] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
 
   const showToast = useCallback((type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -86,6 +93,58 @@ export default function App() {
       setToast((prev) => (prev?.text === text ? null : prev));
     }, 3500);
   }, []);
+
+  const runUpdateCheck = useCallback(
+    async (silent = false) => {
+      if (!isTauriRuntime()) {
+        if (!silent) showToast("ok", "Güncelleme kontrolü masaüstü uygulamasında çalışır.");
+        return;
+      }
+      setCheckingUpdate(true);
+      try {
+        const upd = await checkForAppUpdate();
+        setAvailableUpdate(upd);
+        if (upd) {
+          showToast("ok", `Yeni sürüm mevcut: v${upd.version}`);
+        } else if (!silent) {
+          showToast("ok", "Uygulamanız güncel.");
+        }
+      } catch (err: any) {
+        if (!silent) {
+          showToast("err", `Güncelleme kontrolü başarısız: ${err.message}`);
+        }
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [showToast]
+  );
+
+  const handleInstallUpdate = async () => {
+    if (!availableUpdate) return;
+    if (
+      dirty &&
+      !window.confirm("Kaydedilmemiş değişiklikler var. Güncelleme kurulsun mu?")
+    ) {
+      return;
+    }
+    setInstallingUpdate(true);
+    setUpdateProgress(0);
+    try {
+      await installAndRelaunch(availableUpdate, (pct) => setUpdateProgress(pct));
+    } catch (err: any) {
+      setInstallingUpdate(false);
+      setUpdateProgress(null);
+      showToast("err", `Güncelleme yüklenemedi: ${err.message}`);
+    }
+  };
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      runUpdateCheck(true);
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [runUpdateCheck]);
 
   const loadListAndStats = useCallback(
     async (search = query) => {
@@ -263,12 +322,40 @@ export default function App() {
               Firma Kayıt Sistemi
             </h1>
             <span className="hidden sm:inline text-[11px] text-slate-400">
-              v0.2.0 • Ofis İçi
+              v0.3.0 • Ofis İçi
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5">
+          {availableUpdate ? (
+            <button
+              type="button"
+              onClick={handleInstallUpdate}
+              disabled={installingUpdate}
+              className="flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-emerald-700 shadow-sm disabled:opacity-70"
+            >
+              <ArrowUpCircle className="h-3.5 w-3.5" />
+              {installingUpdate
+                ? updateProgress !== null
+                  ? `İndiriliyor %${updateProgress}`
+                  : "Güncelleniyor..."
+                : `v${availableUpdate.version} Güncelle`}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => runUpdateCheck(false)}
+              disabled={checkingUpdate}
+              className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[12px] hover:bg-slate-50 disabled:opacity-60"
+              title="Güncellemeleri Kontrol Et"
+            >
+              <ArrowUpCircle className="h-3.5 w-3.5 text-slate-500" />
+              <span className="hidden md:inline">
+                {checkingUpdate ? "Kontrol..." : "Güncelleme"}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => loadListAndStats(query)}
