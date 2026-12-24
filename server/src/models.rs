@@ -199,3 +199,30 @@ pub struct CreateSubcontractorPayload {
     #[serde(default)]
     pub aciklama: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortalCredential {
+    pub id: String,
+    pub firm_id: String,
+    pub portal_key: String,
+    pub kullanici_adi: String,
+    pub isyeri_kodu: String,
+    pub sistem_sifresi: String,
+    pub isyeri_sifresi: String,
+    pub ek_not: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertPortalCredentialPayload {
+    #[serde(default)]
+    pub kullanici_adi: String,
+    #[serde(default)]
+    pub isyeri_kodu: String,
+    #[serde(default)]
+    pub sistem_sifresi: String,
+    #[serde(default)]
+    pub isyeri_sifresi: String,
+    #[serde(default)]
+    pub ek_not: String,
+}

@@ -156,11 +156,51 @@ fn diagnose_server(url: String) -> DiagnosticsResult {
     }
 }
 
+#[tauri::command]
+fn open_portal_window(
+    app: tauri::AppHandle,
+    label: String,
+    title: String,
+    url: String,
+    init_script: String,
+) -> Result<(), String> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    let safe_label: String = label
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+
+    if let Some(existing) = app.get_webview_window(&safe_label) {
+        let _ = existing.close();
+    }
+
+    let parsed_url = url.parse().map_err(|e| format!("Geçersiz URL: {}", e))?;
+    let mut builder = WebviewWindowBuilder::new(&app, safe_label, WebviewUrl::External(parsed_url))
+        .title(title)
+        .inner_size(1180.0, 780.0)
+        .center();
+
+    if !init_script.trim().is_empty() {
+        builder = builder.initialization_script(&init_script);
+    }
+
+    builder
+        .build()
+        .map_err(|e| format!("Portal penceresi açılamadı: {}", e))?;
+
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![discover_servers, diagnose_server])
+        .invoke_handler(tauri::generate_handler![
+            discover_servers,
+            diagnose_server,
+            open_portal_window
+        ])
         .run(tauri::generate_context!())
         .expect("Tauri uygulaması başlatılamadı");
 }

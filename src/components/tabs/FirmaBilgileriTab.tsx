@@ -370,15 +370,15 @@ export const FirmaBilgileriTab: React.FC<Props> = ({ firm, onChange }) => {
             </div>
             <div>
               <label className="field-label">Telefon</label>
-              <div className="flex gap-1">
+              <div className="flex gap-1 min-w-0">
                 <input
-                  className="field-input w-14"
+                  className="field-input w-12 shrink-0"
                   placeholder="Alan"
                   value={fb.tel_alan ?? ""}
                   onChange={(e) => setFb("tel_alan", e.target.value)}
                 />
                 <input
-                  className="field-input flex-1"
+                  className="field-input min-w-0 flex-1"
                   placeholder="Numara"
                   value={fb.tel_no ?? ""}
                   onChange={(e) => setFb("tel_no", e.target.value)}

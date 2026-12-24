@@ -11,7 +11,7 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
         Html, IntoResponse,
     },
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use chrono::Utc;
@@ -919,6 +919,138 @@ async fn delete_subcontractor(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn list_portals(
+    State(state): State<Arc<AppState>>,
+    Path(firm_id): Path<String>,
+) -> Result<Json<Vec<PortalCredential>>, (StatusCode, Json<Value>)> {
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, firm_id, portal_key, kullanici_adi, isyeri_kodu, sistem_sifresi, isyeri_sifresi, ek_not, updated_at
+             FROM portal_credentials WHERE firm_id = ?1 ORDER BY portal_key ASC",
+        )
+        .map_err(internal_err)?;
+    let rows = stmt
+        .query_map(params![firm_id], |r| {
+            Ok(PortalCredential {
+                id: r.get(0)?,
+                firm_id: r.get(1)?,
+                portal_key: r.get(2)?,
+                kullanici_adi: r.get(3)?,
+                isyeri_kodu: r.get(4)?,
+                sistem_sifresi: r.get(5)?,
+                isyeri_sifresi: r.get(6)?,
+                ek_not: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })
+        .map_err(internal_err)?;
+    let items = rows.collect::<Result<Vec<_>, _>>().map_err(internal_err)?;
+    Ok(Json(items))
+}
+
+async fn upsert_portal(
+    State(state): State<Arc<AppState>>,
+    Path((firm_id, portal_key)): Path<(String, String)>,
+    Json(payload): Json<UpsertPortalCredentialPayload>,
+) -> Result<Json<PortalCredential>, (StatusCode, Json<Value>)> {
+    let now = Utc::now().to_rfc3339();
+    let new_id = Uuid::new_v4().to_string();
+    let firm_name: Option<String>;
+    {
+        let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+        firm_name = conn
+            .query_row(
+                "SELECT tanitici_ad FROM firms WHERE id = ?1",
+                params![firm_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(internal_err)?;
+        if firm_name.is_none() {
+            return Err((
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "Firma bulunamadı." })),
+            ));
+        }
+        conn.execute(
+            r#"INSERT INTO portal_credentials (
+                   id, firm_id, portal_key, kullanici_adi, isyeri_kodu,
+                   sistem_sifresi, isyeri_sifresi, ek_not, updated_at
+               ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+               ON CONFLICT(firm_id, portal_key) DO UPDATE SET
+                   kullanici_adi = excluded.kullanici_adi,
+                   isyeri_kodu = excluded.isyeri_kodu,
+                   sistem_sifresi = excluded.sistem_sifresi,
+                   isyeri_sifresi = excluded.isyeri_sifresi,
+                   ek_not = excluded.ek_not,
+                   updated_at = excluded.updated_at"#,
+            params![
+                new_id,
+                firm_id,
+                portal_key.trim(),
+                payload.kullanici_adi.trim(),
+                payload.isyeri_kodu.trim(),
+                payload.sistem_sifresi,
+                payload.isyeri_sifresi,
+                payload.ek_not.trim(),
+                now,
+            ],
+        )
+        .map_err(internal_err)?;
+    }
+
+    log_event(
+        &state,
+        &format!(
+            "Portal bilgisi güncellendi: {} ({})",
+            firm_name.unwrap_or_else(|| firm_id.clone()),
+            portal_key
+        ),
+    );
+    emit_event(&state, "portal_update", &firm_id);
+
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    let saved = conn
+        .query_row(
+            "SELECT id, firm_id, portal_key, kullanici_adi, isyeri_kodu, sistem_sifresi, isyeri_sifresi, ek_not, updated_at
+             FROM portal_credentials WHERE firm_id = ?1 AND portal_key = ?2",
+            params![firm_id, portal_key.trim()],
+            |r| {
+                Ok(PortalCredential {
+                    id: r.get(0)?,
+                    firm_id: r.get(1)?,
+                    portal_key: r.get(2)?,
+                    kullanici_adi: r.get(3)?,
+                    isyeri_kodu: r.get(4)?,
+                    sistem_sifresi: r.get(5)?,
+                    isyeri_sifresi: r.get(6)?,
+                    ek_not: r.get(7)?,
+                    updated_at: r.get(8)?,
+                })
+            },
+        )
+        .map_err(internal_err)?;
+
+    Ok(Json(saved))
+}
+
+async fn delete_portal(
+    State(state): State<Arc<AppState>>,
+    Path((firm_id, portal_key)): Path<(String, String)>,
+) -> Result<StatusCode, (StatusCode, Json<Value>)> {
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    conn.execute(
+        "DELETE FROM portal_credentials WHERE firm_id = ?1 AND portal_key = ?2",
+        params![firm_id, portal_key],
+    )
+    .map_err(internal_err)?;
+    drop(conn);
+    log_event(&state, &format!("Portal bilgisi silindi: {} ({})", firm_id, portal_key));
+    emit_event(&state, "portal_delete", &firm_id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn backup_db(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     let tmp_path = std::env::temp_dir().join(format!("firma-kayit-backup-{}.db", Uuid::new_v4()));
     let tmp_str = tmp_path.to_string_lossy().replace('\'', "''");
@@ -992,6 +1124,8 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         .route("/api/firms/:id/notes/:note_id", delete(delete_note))
         .route("/api/firms/:id/subcontractors", post(add_subcontractor))
         .route("/api/firms/:id/subcontractors/:sub_id", delete(delete_subcontractor))
+        .route("/api/firms/:id/portals", get(list_portals))
+        .route("/api/firms/:id/portals/:portal_key", put(upsert_portal).delete(delete_portal))
         .layer(cors)
         .with_state(state.clone());
 

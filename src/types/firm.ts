@@ -90,6 +90,18 @@ export interface Stats {
   aktif_firma: number;
 }
 
+export interface PortalCredential {
+  id: string;
+  firm_id: string;
+  portal_key: string;
+  kullanici_adi: string;
+  isyeri_kodu: string;
+  sistem_sifresi: string;
+  isyeri_sifresi: string;
+  ek_not: string;
+  updated_at: string;
+}
+
 export function createEmptyFirm(): FirmDetail {
   return {
     id: "",

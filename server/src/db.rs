@@ -81,6 +81,20 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             aciklama TEXT NOT NULL DEFAULT '',
             FOREIGN KEY (firm_id) REFERENCES firms(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS portal_credentials (
+            id TEXT PRIMARY KEY,
+            firm_id TEXT NOT NULL,
+            portal_key TEXT NOT NULL,
+            kullanici_adi TEXT NOT NULL DEFAULT '',
+            isyeri_kodu TEXT NOT NULL DEFAULT '',
+            sistem_sifresi TEXT NOT NULL DEFAULT '',
+            isyeri_sifresi TEXT NOT NULL DEFAULT '',
+            ek_not TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE(firm_id, portal_key),
+            FOREIGN KEY (firm_id) REFERENCES firms(id) ON DELETE CASCADE
+        );
         "#,
     )?;
 

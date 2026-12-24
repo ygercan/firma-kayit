@@ -33,6 +33,7 @@ import {
   NotlarTab,
   TaseronTab,
 } from "./components/tabs/ChildTablesTabs";
+import { HizliGirisTab } from "./components/tabs/HizliGirisTab";
 
 type TabId =
   | "firma"
@@ -42,7 +43,8 @@ type TabId =
   | "beyanname"
   | "sgk"
   | "banka"
-  | "notlar";
+  | "notlar"
+  | "hizli_giris";
 
 type StatusFilter = "all" | "active" | "passive";
 
@@ -55,6 +57,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "sgk", label: "SGK / İşkur" },
   { id: "banka", label: "Banka Hesapları" },
   { id: "notlar", label: "Notlar" },
+  { id: "hizli_giris", label: "Hızlı Giriş" },
 ];
 
 export default function App() {
@@ -369,7 +372,7 @@ export default function App() {
               Firma Kayıt Sistemi
             </h1>
             <span className="hidden sm:inline text-[11px] text-slate-400">
-              v0.5.0 • Ofis İçi
+              v0.6.0 • Ofis İçi
             </span>
           </div>
         </div>
@@ -794,6 +797,13 @@ export default function App() {
                   <NotlarTab
                     firm={firm}
                     onRefresh={refreshCurrentFirm}
+                    onError={(m) => showToast("err", m)}
+                  />
+                )}
+                {activeTab === "hizli_giris" && (
+                  <HizliGirisTab
+                    firm={firm}
+                    onSuccess={(m) => showToast("ok", m)}
                     onError={(m) => showToast("err", m)}
                   />
                 )}

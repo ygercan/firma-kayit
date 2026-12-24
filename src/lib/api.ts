@@ -4,6 +4,7 @@ import type {
   FirmDetail,
   FirmListItem,
   Note,
+  PortalCredential,
   Stats,
   Subcontractor,
 } from "../types/firm";
@@ -104,6 +105,21 @@ export const api = {
     }),
   deleteSubcontractor: (firmId: string, subId: string) =>
     request<void>(`/api/firms/${firmId}/subcontractors/${subId}`, {
+      method: "DELETE",
+    }),
+  listPortals: (firmId: string) =>
+    request<PortalCredential[]>(`/api/firms/${firmId}/portals`),
+  upsertPortal: (
+    firmId: string,
+    portalKey: string,
+    body: Omit<PortalCredential, "id" | "firm_id" | "portal_key" | "updated_at">
+  ) =>
+    request<PortalCredential>(`/api/firms/${firmId}/portals/${portalKey}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deletePortal: (firmId: string, portalKey: string) =>
+    request<void>(`/api/firms/${firmId}/portals/${portalKey}`, {
       method: "DELETE",
     }),
   backupUrl: () => `${getServerUrl()}/api/backup`,
