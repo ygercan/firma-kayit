@@ -46,7 +46,7 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
         <div class="stat"><div class="k">Sürüm</div><div class="v" id="sVer">-</div></div>
         <div class="stat"><div class="k">Toplam Firma</div><div class="v" id="sFirms">-</div></div>
         <div class="stat"><div class="k">Dinlenen Adres</div><div class="v" id="sBind" style="font-size:13px;">-</div></div>
-        <div class="stat"><div class="k">Ayar Dosyası</div><div class="v" id="sCfg" style="font-size:11px;font-family:monospace;word-break:break-all;">-</div></div>
+        <div class="stat"><div class="k">Ayar Dosyası</div><div class="v" id="sCfg" style="font-size:11px;font-family:monospace;overflow-wrap:anywhere;font-weight:600;">-</div></div>
       </div>
     </div>
 
@@ -81,22 +81,28 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
   </div>
 
   <script>
-    async function load() {
+    async function loadStatus() {
       const h = await fetch('/api/health').then(r => r.json());
-      const c = await fetch('/api/config').then(r => r.json());
       document.getElementById('sVer').textContent = 'v' + h.version;
       document.getElementById('sFirms').textContent = h.total_firms;
+    }
+    async function load() {
+      await loadStatus();
+      const c = await fetch('/api/config').then(r => r.json());
       document.getElementById('sBind').textContent = c.config.bind;
       document.getElementById('sCfg').textContent = c.config_path;
       document.getElementById('dataDir').value = c.config.data_dir;
       document.getElementById('backupDir').value = c.config.backup_dir;
       document.getElementById('logFile').value = c.config.log_file;
       document.getElementById('bind').value = c.config.bind;
-      loadLogs();
+      await loadLogs();
     }
     async function loadLogs() {
       const l = await fetch('/api/logs').then(r => r.json());
       document.getElementById('logs').textContent = l.lines.join('\n');
+    }
+    async function refreshAll() {
+      await Promise.all([loadStatus(), loadLogs()]);
     }
     function showMsg(ok, text) {
       const el = document.getElementById('msg');
@@ -129,13 +135,14 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
       const data = await res.json();
       if (res.ok) {
         showMsg(true, 'Yedek alındı: ' + data.path);
-        loadLogs();
+        refreshAll();
       } else {
         showMsg(false, data.error || 'Yedek alınamadı.');
       }
     });
-    document.getElementById('btnRefreshLogs').addEventListener('click', loadLogs);
+    document.getElementById('btnRefreshLogs').addEventListener('click', refreshAll);
     load();
+    setInterval(refreshAll, 5000);
   </script>
 </body>
 </html>

@@ -475,6 +475,16 @@ async fn create_firm(
         .map_err(internal_err)?
         .ok_or_else(|| internal_err("failed to fetch created firm"))?;
 
+    let log_path = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .log_path();
+    append_log(
+        &log_path,
+        &format!("Firma eklendi: {} (VKN: {})", created.tanitici_ad, created.vkn),
+    );
+
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -577,6 +587,16 @@ async fn update_firm(
         .map_err(internal_err)?
         .ok_or_else(|| internal_err("failed to fetch updated firm"))?;
 
+    let log_path = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .log_path();
+    append_log(
+        &log_path,
+        &format!("Firma güncellendi: {} (v{})", updated.tanitici_ad, updated.version),
+    );
+
     Ok(Json(updated))
 }
 
@@ -585,6 +605,15 @@ async fn delete_firm(
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
     let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    let firm_name: Option<String> = conn
+        .query_row(
+            "SELECT tanitici_ad FROM firms WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(internal_err)?;
+
     let affected = conn
         .execute("DELETE FROM firms WHERE id = ?1", params![id])
         .map_err(internal_err)?;
@@ -594,6 +623,20 @@ async fn delete_firm(
             Json(json!({ "error": "Firma bulunamadı." })),
         ));
     }
+
+    let log_path = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .log_path();
+    append_log(
+        &log_path,
+        &format!(
+            "Firma silindi: {} (id={})",
+            firm_name.unwrap_or_else(|| "Bilinmeyen".to_string()),
+            id
+        ),
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
