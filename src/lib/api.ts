@@ -1,0 +1,110 @@
+import type {
+  BankAccount,
+  Branch,
+  FirmDetail,
+  FirmListItem,
+  Note,
+  Stats,
+  Subcontractor,
+} from "../types/firm";
+
+const STORAGE_KEY = "firma_kayit_server_url";
+
+export function getServerUrl(): string {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  return (saved || "http://localhost:8787").replace(/\/+$/, "");
+}
+
+export function setServerUrl(url: string): string {
+  const cleaned = url.trim().replace(/\/+$/, "") || "http://localhost:8787";
+  localStorage.setItem(STORAGE_KEY, cleaned);
+  return cleaned;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${getServerUrl()}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+  });
+
+  if (!res.ok) {
+    let msg = `Sunucu hatası (${res.status})`;
+    try {
+      const data = await res.json();
+      if (data?.error) msg = data.error;
+    } catch {
+      // ignore parse errors
+    }
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+export const api = {
+  health: () =>
+    request<{ status: string; version: string; total_firms: number; db_path: string }>(
+      "/api/health"
+    ),
+  stats: () => request<Stats>("/api/stats"),
+  listFirms: (q = "", activeOnly = false) => {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (activeOnly) params.set("active_only", "true");
+    const qs = params.toString();
+    return request<FirmListItem[]>(`/api/firms${qs ? `?${qs}` : ""}`);
+  },
+  getFirm: (id: string) => request<FirmDetail>(`/api/firms/${id}`),
+  createFirm: (firm: FirmDetail) =>
+    request<FirmDetail>("/api/firms", {
+      method: "POST",
+      body: JSON.stringify(firm),
+    }),
+  updateFirm: (id: string, firm: FirmDetail) =>
+    request<FirmDetail>(`/api/firms/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(firm),
+    }),
+  deleteFirm: (id: string) =>
+    request<void>(`/api/firms/${id}`, { method: "DELETE" }),
+  addBranch: (firmId: string, body: Omit<Branch, "id" | "firm_id">) =>
+    request<Branch>(`/api/firms/${firmId}/branches`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteBranch: (firmId: string, branchId: string) =>
+    request<void>(`/api/firms/${firmId}/branches/${branchId}`, { method: "DELETE" }),
+  addBankAccount: (firmId: string, body: Omit<BankAccount, "id" | "firm_id">) =>
+    request<BankAccount>(`/api/firms/${firmId}/bank-accounts`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteBankAccount: (firmId: string, bankId: string) =>
+    request<void>(`/api/firms/${firmId}/bank-accounts/${bankId}`, { method: "DELETE" }),
+  addNote: (firmId: string, body: Omit<Note, "id" | "firm_id" | "created_at">) =>
+    request<Note>(`/api/firms/${firmId}/notes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteNote: (firmId: string, noteId: string) =>
+    request<void>(`/api/firms/${firmId}/notes/${noteId}`, { method: "DELETE" }),
+  addSubcontractor: (
+    firmId: string,
+    body: Omit<Subcontractor, "id" | "firm_id">
+  ) =>
+    request<Subcontractor>(`/api/firms/${firmId}/subcontractors`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteSubcontractor: (firmId: string, subId: string) =>
+    request<void>(`/api/firms/${firmId}/subcontractors/${subId}`, {
+      method: "DELETE",
+    }),
+  backupUrl: () => `${getServerUrl()}/api/backup`,
+};
