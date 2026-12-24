@@ -5,8 +5,8 @@ mod models;
 mod updater;
 
 use axum::{
-    extract::{Path, Query, State},
-    http::{header, StatusCode},
+    extract::{ConnectInfo, Path, Query, State},
+    http::{header, HeaderMap, StatusCode},
     response::{
         sse::{Event, KeepAlive, Sse},
         Html, IntoResponse,
@@ -18,9 +18,10 @@ use chrono::Utc;
 use config::{append_log, default_config_path, load_or_create_config, read_last_logs, save_config, ServerConfig};
 use models::*;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     convert::Infallible,
     net::SocketAddr,
     path::PathBuf,
@@ -34,6 +35,16 @@ use uuid::Uuid;
 
 const SERVICE_NAME: &str = "FirmaKayitServer";
 const DISCOVERY_PORT: u16 = 8788;
+const LAUNCHER_UPDATE_EXIT_CODE: i32 = 42;
+
+#[derive(Debug, Clone, Serialize)]
+struct ClientInfo {
+    id: String,
+    ip: String,
+    version: String,
+    last_seen: String,
+    last_seen_ts: i64,
+}
 
 struct AppState {
     conn: Mutex<Connection>,
@@ -41,6 +52,43 @@ struct AppState {
     config_path: PathBuf,
     config: Mutex<ServerConfig>,
     events_tx: broadcast::Sender<String>,
+    active_clients: Mutex<HashMap<String, ClientInfo>>,
+}
+
+fn record_client(state: &AppState, addr: SocketAddr, headers: &HeaderMap) {
+    let ip = addr.ip().to_string();
+    let client_id = headers
+        .get("x-client-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let version = headers
+        .get("x-client-version")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default();
+
+    // Ignore loopback probes without a client id so the launcher itself doesn't clutter the list.
+    if addr.ip().is_loopback() && client_id.is_none() {
+        return;
+    }
+
+    let key = client_id.clone().unwrap_or_else(|| ip.clone());
+    let now = Utc::now();
+    let info = ClientInfo {
+        id: key.clone(),
+        ip,
+        version,
+        last_seen: now.to_rfc3339(),
+        last_seen_ts: now.timestamp(),
+    };
+
+    if let Ok(mut map) = state.active_clients.lock() {
+        let cutoff = now.timestamp() - 600;
+        map.retain(|_, v| v.last_seen_ts >= cutoff);
+        map.insert(key, info);
+    }
 }
 
 fn emit_event(state: &AppState, action: &str, firm_id: &str) {
@@ -90,7 +138,10 @@ async fn admin_page() -> Html<&'static str> {
 
 async fn events_sse(
     State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+    record_client(&state, addr, &headers);
     let rx = state.events_tx.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(|msg| match msg {
         Ok(data) => Some(Ok(Event::default().data(data))),
@@ -101,6 +152,37 @@ async fn events_sse(
             .interval(Duration::from_secs(15))
             .text("ping"),
     )
+}
+
+async fn get_clients_api(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let now_ts = Utc::now().timestamp();
+    let cutoff = now_ts - 600;
+    let mut list: Vec<ClientInfo> = if let Ok(mut map) = state.active_clients.lock() {
+        map.retain(|_, v| v.last_seen_ts >= cutoff);
+        map.values().cloned().collect()
+    } else {
+        Vec::new()
+    };
+    list.sort_by(|a, b| b.last_seen_ts.cmp(&a.last_seen_ts));
+    Json(json!({ "count": list.len(), "clients": list }))
+}
+
+async fn shutdown_api(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if !addr.ip().is_loopback() {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "Bu uç nokta yalnızca sunucu içinden çağrılabilir." })),
+        ));
+    }
+    log_event(&state, "Kapatma isteği alındı (/api/shutdown).");
+    tokio::spawn(async {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        std::process::exit(0);
+    });
+    Ok(Json(json!({ "ok": true, "message": "Sunucu kapatılıyor..." })))
 }
 
 async fn update_check_api() -> Result<Json<updater::UpdateCheckResult>, (StatusCode, Json<Value>)> {
@@ -136,14 +218,38 @@ async fn update_apply_api(
         &state,
         &format!("Güncelleme indiriliyor: v{} -> v{}", info.current_version, info.latest_version),
     );
-    let msg = updater::download_and_schedule_update(&dl_url, SERVICE_NAME)
-        .await
-        .map_err(internal_err)?;
+
+    let managed = std::env::var("FIRMA_MANAGED_BY_LAUNCHER")
+        .ok()
+        .as_deref()
+        == Some("1");
+
+    let msg = if managed {
+        let (_exe, _staged, size) = updater::download_staged_update(&dl_url)
+            .await
+            .map_err(internal_err)?;
+        let m = format!(
+            "Yeni sürüm indirildi ({} KB). Başlatıcı birkaç saniye içinde güncelleyip yeniden başlatacak.",
+            size / 1024
+        );
+        let state_clone = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            log_event(&state_clone, "Başlatıcıya güncelleme sinyali gönderildi (exit 42).");
+            std::process::exit(LAUNCHER_UPDATE_EXIT_CODE);
+        });
+        m
+    } else {
+        updater::download_and_schedule_update(&dl_url, SERVICE_NAME)
+            .await
+            .map_err(internal_err)?
+    };
     log_event(&state, &msg);
 
     Ok(Json(json!({
         "ok": true,
         "updated": true,
+        "managed_by_launcher": managed,
         "latest_version": info.latest_version,
         "message": msg,
     })))
@@ -259,7 +365,12 @@ async fn save_backup_to_disk(State(state): State<Arc<AppState>>) -> Result<Json<
     Ok(Json(json!({ "ok": true, "path": target.to_string_lossy(), "filename": filename })))
 }
 
-async fn health(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn health(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    record_client(&state, addr, &headers);
     let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
     let total: i64 = conn
         .query_row("SELECT COUNT(*) FROM firms", [], |r| r.get(0))
@@ -274,7 +385,12 @@ async fn health(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (Stat
     })))
 }
 
-async fn get_stats(State(state): State<Arc<AppState>>) -> Result<Json<Stats>, (StatusCode, Json<Value>)> {
+async fn get_stats(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Json<Stats>, (StatusCode, Json<Value>)> {
+    record_client(&state, addr, &headers);
     let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
     let stats = conn
         .query_row(
@@ -305,8 +421,11 @@ async fn get_stats(State(state): State<Arc<AppState>>) -> Result<Json<Stats>, (S
 
 async fn list_firms(
     State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params_q): Query<ListQuery>,
 ) -> Result<Json<Vec<FirmListItem>>, (StatusCode, Json<Value>)> {
+    record_client(&state, addr, &headers);
     let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
     let q = params_q.q.unwrap_or_default().trim().to_string();
     let active_only = params_q.active_only.unwrap_or(false);
@@ -1076,6 +1195,7 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         config_path,
         config: Mutex::new(cfg),
         events_tx,
+        active_clients: Mutex::new(HashMap::new()),
     });
 
     let cors = CorsLayer::new()
@@ -1087,6 +1207,8 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         .route("/", get(admin_page))
         .route("/admin", get(admin_page))
         .route("/api/events", get(events_sse))
+        .route("/api/clients", get(get_clients_api))
+        .route("/api/shutdown", post(shutdown_api))
         .route("/api/update/check", get(update_check_api))
         .route("/api/update/apply", post(update_apply_api))
         .route("/api/config", get(get_config_api).put(update_config_api))
@@ -1159,7 +1281,10 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
             ),
         );
 
-        let server = axum::serve(listener, app);
+        let server = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        );
         if let Some(rx) = shutdown_rx {
             tokio::select! {
                 res = server => {

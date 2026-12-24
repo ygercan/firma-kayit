@@ -10,6 +10,24 @@ import type {
 } from "../types/firm";
 
 const STORAGE_KEY = "firma_kayit_server_url";
+const CLIENT_ID_KEY = "firma_kayit_client_id";
+export const CLIENT_VERSION = "0.7.1";
+
+function getClientId(): string {
+  try {
+    let id = localStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return "client";
+  }
+}
 
 export function getServerUrl(): string {
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -27,6 +45,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      "X-Client-Id": getClientId(),
+      "X-Client-Version": CLIENT_VERSION,
       ...(init?.headers || {}),
     },
   });
@@ -53,6 +73,23 @@ export const api = {
     request<{ status: string; version: string; total_firms: number; db_path: string }>(
       "/api/health"
     ),
+  checkServerUpdate: () =>
+    request<{
+      current_version: string;
+      latest_version: string;
+      has_update: boolean;
+      asset_name: string;
+      download_url: string | null;
+      release_url: string;
+    }>("/api/update/check"),
+  applyServerUpdate: () =>
+    request<{
+      ok: boolean;
+      updated: boolean;
+      managed_by_launcher?: boolean;
+      latest_version?: string;
+      message: string;
+    }>("/api/update/apply", { method: "POST" }),
   stats: () => request<Stats>("/api/stats"),
   listFirms: (q = "", activeOnly = false) => {
     const params = new URLSearchParams();

@@ -94,7 +94,7 @@ pub async fn check_latest_release() -> Result<UpdateCheckResult, String> {
     })
 }
 
-pub async fn download_and_schedule_update(download_url: &str, service_name: &str) -> Result<String, String> {
+pub async fn download_staged_update(download_url: &str) -> Result<(std::path::PathBuf, std::path::PathBuf, usize), String> {
     let exe_path = std::env::current_exe().map_err(|e| format!("Mevcut exe bulunamadı: {}", e))?;
     let exe_dir = exe_path
         .parent()
@@ -135,11 +135,16 @@ pub async fn download_and_schedule_update(download_url: &str, service_name: &str
     std::fs::write(&staged_path, &bytes)
         .map_err(|e| format!("Yeni sürüm yazılamadı: {}", e))?;
 
+    Ok((exe_path, staged_path, bytes.len()))
+}
+
+pub async fn download_and_schedule_update(download_url: &str, service_name: &str) -> Result<String, String> {
+    let (exe_path, staged_path, size) = download_staged_update(download_url).await?;
     schedule_replace(&exe_path, &staged_path, service_name)?;
 
     Ok(format!(
         "Yeni sürüm indirildi ({} KB). Servis birkaç saniye içinde yeniden başlatılacak.",
-        bytes.len() / 1024
+        size / 1024
     ))
 }
 

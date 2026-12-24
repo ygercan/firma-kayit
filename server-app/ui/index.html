@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Firma Kayıt Server</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+        background: #f1f5f9;
+        color: #0f172a;
+        font-size: 13px;
+        user-select: none;
+      }
+      header {
+        background: #1e3a5f;
+        color: #ffffff;
+        padding: 14px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
+      }
+      .brand-title {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.2px;
+      }
+      .brand-sub {
+        font-size: 11px;
+        color: #cbd5e1;
+        margin-top: 2px;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        white-space: nowrap;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #94a3b8;
+      }
+      .dot.on { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+      .dot.off { background: #ef4444; }
+      main {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        padding: 12px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      .card-title {
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.7px;
+        color: #64748b;
+        text-transform: uppercase;
+        margin-bottom: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .url-row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .url-box {
+        flex: 1;
+        background: #f8fafc;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 7px 10px;
+        font-family: Consolas, "Cascadia Code", monospace;
+        font-size: 13px;
+        font-weight: 600;
+        color: #1e3a5f;
+        user-select: text;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .btn-row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-top: 8px;
+      }
+      button {
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #1e293b;
+        border-radius: 6px;
+        padding: 7px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.12s, border-color 0.12s;
+      }
+      button:hover:not(:disabled) { background: #f1f5f9; }
+      button:disabled { opacity: 0.55; cursor: not-allowed; }
+      button.primary {
+        background: #1d4ed8;
+        border-color: #1d4ed8;
+        color: #ffffff;
+      }
+      button.primary:hover:not(:disabled) { background: #1e40af; }
+      button.success {
+        background: #059669;
+        border-color: #059669;
+        color: #ffffff;
+      }
+      button.success:hover:not(:disabled) { background: #047857; }
+      button.danger {
+        background: #fef2f2;
+        border-color: #fecaca;
+        color: #b91c1c;
+      }
+      button.danger:hover:not(:disabled) { background: #fee2e2; }
+      .check-row {
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+        color: #334155;
+      }
+      .check-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      .link-btn {
+        background: none;
+        border: none;
+        color: #1d4ed8;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 0;
+        cursor: pointer;
+      }
+      .link-btn:hover { text-decoration: underline; background: none; }
+      input[type="text"] {
+        width: 100%;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 12px;
+        color: #0f172a;
+        background: #f8fafc;
+        outline: none;
+      }
+      input[type="text"]:focus {
+        border-color: #1d4ed8;
+        background: #ffffff;
+      }
+      .inline-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 7px;
+      }
+      .meta {
+        font-size: 11px;
+        color: #64748b;
+        margin-top: 6px;
+        line-height: 1.4;
+      }
+      .error-box {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 11.5px;
+      }
+      .clients-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        max-height: 145px;
+        overflow-y: auto;
+      }
+      .client-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 11.5px;
+      }
+      .client-ip {
+        font-family: Consolas, monospace;
+        font-weight: 600;
+        color: #1e3a5f;
+      }
+      .client-sub {
+        color: #64748b;
+        font-size: 11px;
+      }
+      .toast {
+        position: fixed;
+        bottom: 10px;
+        left: 12px;
+        right: 12px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #fff;
+        background: #0f172a;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+        display: none;
+      }
+      .toast.show { display: block; }
+      .toast.ok { background: #047857; }
+      .toast.err { background: #b91c1c; }
+      .hint {
+        text-align: center;
+        font-size: 11px;
+        color: #94a3b8;
+        padding-bottom: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <div class="brand-title">Firma Kayıt Server</div>
+        <div class="brand-sub" id="subTitle">Yerel Ağ Sunucu Yöneticisi</div>
+      </div>
+      <div class="status-pill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Kontrol...</span>
+      </div>
+    </header>
+
+    <main>
+      <div class="error-box" id="errorBox" style="display: none;"></div>
+
+      <section class="card">
+        <div class="card-title">
+          <span>Yerel Ağ Servisi</span>
+          <span id="firmCountBadge"></span>
+        </div>
+        <div class="url-row">
+          <div class="url-box" id="lanUrl">http://127.0.0.1:8787</div>
+          <button id="copyBtn" type="button">Kopyala</button>
+        </div>
+        <div class="btn-row">
+          <button id="startBtn" type="button" class="success">Başlat</button>
+          <button id="restartBtn" type="button">Yeniden Başlat</button>
+          <button id="stopBtn" type="button" class="danger">Durdur</button>
+        </div>
+        <div class="check-row">
+          <label class="check-label">
+            <input type="checkbox" id="autostartChk" />
+            <span>Windows açılışında otomatik başlat</span>
+          </label>
+          <button class="link-btn" id="openAdminBtn" type="button">Web Paneli Aç</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">Veri Klasörü &amp; Yedek</div>
+        <input type="text" id="dataDirInput" placeholder="C:\oguzataERP" />
+        <div class="inline-actions">
+          <button id="saveDirBtn" type="button" class="primary" style="flex: 1;">Kaydet</button>
+          <button id="backupBtn" type="button" style="flex: 1;">Yedek Al</button>
+        </div>
+        <div class="meta" id="dbMeta">Veritabanı yolu sunucu çalışınca görünür.</div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>Güncelleme</span>
+          <span id="verBadge">v-</span>
+        </div>
+        <div class="inline-actions">
+          <button id="checkUpdBtn" type="button" style="flex: 1;">Kontrol Et</button>
+          <button id="applyUpdBtn" type="button" class="success" style="flex: 1; display: none;">
+            Güncelle
+          </button>
+        </div>
+        <div class="meta" id="updMeta">
+          İstemci güncellendiğinde sunucu otomatik olarak yenilenebilir.
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>Bağlı Makinalar</span>
+          <span id="clientCount">0</span>
+        </div>
+        <div class="clients-list" id="clientsList">
+          <div class="meta" style="margin: 2px 0;">Henüz aktif bağlantı yok.</div>
+        </div>
+      </section>
+
+      <div class="hint">Pencereyi kapattığınızda sunucu sistem tepsisinde çalışmaya devam eder.</div>
+    </main>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+      const invoke = window.__TAURI__.core.invoke;
+      const el = (id) => document.getElementById(id);
+      let currentUrl = "http://127.0.0.1:8787";
+      let dirDirty = false;
+      let latestUpdateInfo = null;
+
+      function toast(text, type = "ok") {
+        const t = el("toast");
+        t.textContent = text;
+        t.className = "toast show " + type;
+        clearTimeout(window.__toastTimer);
+        window.__toastTimer = setTimeout(() => {
+          t.className = "toast";
+        }, 3200);
+      }
+
+      function relativeTime(ts) {
+        if (!ts) return "";
+        const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+        if (diff < 10) return "şimdi";
+        if (diff < 60) return diff + " sn önce";
+        return Math.floor(diff / 60) + " dk önce";
+      }
+
+      async function refreshStatus() {
+        try {
+          const st = await invoke("get_status");
+          currentUrl = st.url;
+          el("lanUrl").textContent = st.url;
+          el("statusDot").className = "dot " + (st.running ? "on" : "off");
+          el("statusText").textContent = st.running ? "Çalışıyor" : "Durduruldu";
+          el("startBtn").disabled = st.running || !st.server_exe_found;
+          el("stopBtn").disabled = !st.running;
+          el("restartBtn").disabled = !st.server_exe_found;
+          el("backupBtn").disabled = !st.running;
+          el("openAdminBtn").disabled = !st.running;
+          el("autostartChk").checked = !!st.autostart;
+          el("verBadge").textContent = st.server_version
+            ? "v" + st.server_version
+            : "Başlatıcı v" + st.launcher_version;
+          el("subTitle").textContent = st.server_version
+            ? "firma-server v" + st.server_version + " • Port " + st.port
+            : "Yerel Ağ Sunucu Yöneticisi";
+          el("firmCountBadge").textContent =
+            st.total_firms !== null && st.total_firms !== undefined
+              ? st.total_firms + " firma"
+              : "";
+
+          if (!dirDirty) {
+            el("dataDirInput").value = st.data_dir || "";
+          }
+          el("dbMeta").textContent = st.db_path
+            ? "DB: " + st.db_path
+            : "Yedekler: " + (st.backup_dir || "-");
+
+          if (st.last_error) {
+            el("errorBox").style.display = "block";
+            el("errorBox").textContent = st.last_error;
+          } else if (!st.server_exe_found) {
+            el("errorBox").style.display = "block";
+            el("errorBox").textContent =
+              "Sunucu dosyası bulunamadı: " + st.server_exe_path;
+          } else {
+            el("errorBox").style.display = "none";
+          }
+
+          if (st.running) {
+            await refreshClients();
+          } else {
+            el("clientCount").textContent = "0";
+            el("clientsList").innerHTML =
+              '<div class="meta" style="margin:2px 0;">Sunucu durduruldu.</div>';
+          }
+        } catch (err) {
+          el("errorBox").style.display = "block";
+          el("errorBox").textContent = String(err);
+        }
+      }
+
+      async function refreshClients() {
+        try {
+          const data = await invoke("get_clients");
+          const list = data.clients || [];
+          el("clientCount").textContent = String(list.length);
+          if (list.length === 0) {
+            el("clientsList").innerHTML =
+              '<div class="meta" style="margin:2px 0;">Son 10 dakikada bağlanan makina yok.</div>';
+            return;
+          }
+          el("clientsList").innerHTML = list
+            .map(
+              (c) => `
+              <div class="client-item">
+                <div>
+                  <div class="client-ip">${c.ip || "-"}</div>
+                  <div class="client-sub">${c.version ? "İstemci v" + c.version : "İstemci"}</div>
+                </div>
+                <div class="client-sub">${relativeTime(c.last_seen_ts)}</div>
+              </div>`
+            )
+            .join("");
+        } catch {
+          // ignore transient poll errors
+        }
+      }
+
+      el("dataDirInput").addEventListener("input", () => {
+        dirDirty = true;
+      });
+
+      el("copyBtn").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(currentUrl);
+          toast("Adres kopyalandı: " + currentUrl, "ok");
+        } catch {
+          toast("Kopyalanamadı", "err");
+        }
+      });
+
+      el("startBtn").addEventListener("click", async () => {
+        try {
+          const msg = await invoke("start_server");
+          toast(msg, "ok");
+          setTimeout(refreshStatus, 500);
+        } catch (e) {
+          toast(String(e), "err");
+        }
+      });
+
+      el("stopBtn").addEventListener("click", async () => {
+        try {
+          const msg = await invoke("stop_server");
+          toast(msg, "ok");
+          setTimeout(refreshStatus, 300);
+        } catch (e) {
+          toast(String(e), "err");
+        }
+      });
+
+      el("restartBtn").addEventListener("click", async () => {
+        try {
+          const msg = await invoke("restart_server");
+          toast(msg, "ok");
+          setTimeout(refreshStatus, 700);
+        } catch (e) {
+          toast(String(e), "err");
+        }
+      });
+
+      el("autostartChk").addEventListener("change", async (e) => {
+        try {
+          const enabled = await invoke("set_autostart", { enabled: e.target.checked });
+          toast(enabled ? "Otomatik başlatma açıldı." : "Otomatik başlatma kapatıldı.", "ok");
+        } catch (err) {
+          toast(String(err), "err");
+        }
+      });
+
+      el("openAdminBtn").addEventListener("click", () => {
+        invoke("open_admin_panel").catch((e) => toast(String(e), "err"));
+      });
+
+      el("saveDirBtn").addEventListener("click", async () => {
+        try {
+          const val = el("dataDirInput").value.trim();
+          const msg = await invoke("save_data_dir", { dataDir: val });
+          dirDirty = false;
+          toast(msg, "ok");
+          setTimeout(refreshStatus, 600);
+        } catch (e) {
+          toast(String(e), "err");
+        }
+      });
+
+      el("backupBtn").addEventListener("click", async () => {
+        try {
+          const res = await invoke("trigger_backup");
+          if (res && res.ok) {
+            toast("Yedek alındı: " + res.filename, "ok");
+          } else {
+            toast(res?.error || "Yedek alınamadı", "err");
+          }
+        } catch (e) {
+          toast(String(e), "err");
+        }
+      });
+
+      el("checkUpdBtn").addEventListener("click", async () => {
+        el("checkUpdBtn").disabled = true;
+        el("updMeta").textContent = "GitHub sürümleri kontrol ediliyor...";
+        try {
+          const info = await invoke("check_update");
+          latestUpdateInfo = info;
+          if (info.has_update) {
+            el("updMeta").textContent =
+              "Yeni sürüm hazır: v" + info.latest_version + " (Mevcut: v" + info.current_version + ")";
+            el("applyUpdBtn").style.display = "inline-block";
+            el("applyUpdBtn").textContent = "v" + info.latest_version + " Güncelle";
+          } else {
+            el("updMeta").textContent = "Sunucu güncel (v" + info.current_version + ").";
+            el("applyUpdBtn").style.display = "none";
+          }
+        } catch (e) {
+          el("updMeta").textContent = "Kontrol hatası: " + String(e);
+        } finally {
+          el("checkUpdBtn").disabled = false;
+        }
+      });
+
+      el("applyUpdBtn").addEventListener("click", async () => {
+        if (!latestUpdateInfo?.has_update) return;
+        el("applyUpdBtn").disabled = true;
+        el("updMeta").textContent = "Yeni sunucu indiriliyor ve yeniden başlatılıyor...";
+        try {
+          const msg = await invoke("apply_server_update");
+          toast(msg, "ok");
+          el("updMeta").textContent = msg;
+          el("applyUpdBtn").style.display = "none";
+          setTimeout(refreshStatus, 900);
+        } catch (e) {
+          toast(String(e), "err");
+          el("updMeta").textContent = "Güncelleme hatası: " + String(e);
+        } finally {
+          el("applyUpdBtn").disabled = false;
+        }
+      });
+
+      refreshStatus();
+      setInterval(refreshStatus, 3000);
+    </script>
+  </body>
+</html>

@@ -131,6 +131,26 @@ export default function App() {
     ) {
       return;
     }
+
+    try {
+      const h = await api.health();
+      if (h?.version && h.version !== availableUpdate.version) {
+        const updateSrv = window.confirm(
+          `Sunucu sürümü v${h.version}. İstemci v${availableUpdate.version} sürümüne güncellenirken sunucu da güncellensin mi?\n\n(Tüm ofis bağlantıları 3–5 saniye kopacaktır.)`
+        );
+        if (updateSrv) {
+          try {
+            const res = await api.applyServerUpdate();
+            showToast("ok", res.message || "Sunucu güncellemesi başlatıldı.");
+          } catch (srvErr: any) {
+            showToast("err", `Sunucu güncellemesi tetiklenemedi: ${srvErr.message}`);
+          }
+        }
+      }
+    } catch {
+      // ignore if server is unreachable while updating client
+    }
+
     setInstallingUpdate(true);
     setUpdateProgress(0);
     try {
