@@ -309,32 +309,6 @@ export function buildAutofillScript(
   // Only fills login credential inputs; CAPTCHA is intentionally left to the user.
   return `(function(){
     try {
-      // Prevent SGK "Popup Blocker aktif" errors by routing window.open() into the same window.
-      if (!window.__firmaOpenPatched) {
-        window.__firmaOpenPatched = true;
-        window.open = function(url, name) {
-          try {
-            if (name && typeof name === 'string') {
-              window.name = name;
-            }
-            if (url && typeof url === 'string' && url !== 'about:blank' && !/^javascript:/i.test(url)) {
-              window.location.href = url;
-            }
-          } catch (e) {}
-          return {
-            closed: false,
-            name: name || window.name || '',
-            focus: function(){},
-            blur: function(){},
-            close: function(){},
-            moveTo: function(){},
-            resizeTo: function(){},
-            location: window.location,
-            document: window.document
-          };
-        };
-      }
-
       var fields = ${serialized};
       var isSgk = ${isSgk ? "true" : "false"};
       var hasSistemSifresi = ${hasSistemSifresi ? "true" : "false"};
