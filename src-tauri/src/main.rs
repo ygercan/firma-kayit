@@ -243,6 +243,28 @@ fn send_desktop_notification(app: tauri::AppHandle, title: String, body: String)
         .map_err(|e| format!("Bildirim gönderilemedi: {}", e))
 }
 
+#[tauri::command]
+fn read_setup_server_url() -> Option<String> {
+    let path = if let Ok(appdata) = std::env::var("APPDATA") {
+        std::path::PathBuf::from(appdata)
+            .join("FirmaKayit")
+            .join("server-config.json")
+    } else if let Ok(home) = std::env::var("HOME") {
+        std::path::PathBuf::from(home)
+            .join(".config")
+            .join("FirmaKayit")
+            .join("server-config.json")
+    } else {
+        return None;
+    };
+    let text = std::fs::read_to_string(path).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json.get("server_url")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
@@ -252,7 +274,8 @@ fn main() {
             discover_servers,
             diagnose_server,
             open_portal_window,
-            send_desktop_notification
+            send_desktop_notification,
+            read_setup_server_url
         ])
         .run(tauri::generate_context!())
         .expect("Tauri uygulaması başlatılamadı");

@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="tr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Firma Kayıt Kurulum</title>
+  <style>
+    :root[data-theme="light"] {
+      --bg: radial-gradient(circle at 12% 10%, rgba(16, 185, 129, 0.14), transparent 42%),
+            radial-gradient(circle at 88% 8%, rgba(59, 130, 246, 0.16), transparent 40%),
+            linear-gradient(155deg, #eef4f7 0%, #e6edf3 100%);
+      --surface: rgba(255, 255, 255, 0.72);
+      --surface-strong: rgba(255, 255, 255, 0.88);
+      --border: rgba(15, 23, 42, 0.10);
+      --text: #0f172a;
+      --text-soft: #475569;
+      --accent: #0f766e;
+      --accent-hover: #0d5f59;
+      --accent-soft: rgba(15, 118, 110, 0.10);
+      --ok: #047857;
+      --ok-bg: rgba(16, 185, 129, 0.12);
+      --warn: #b45309;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --err: #b91c1c;
+      --err-bg: rgba(239, 68, 68, 0.12);
+      --rim: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      --shadow: 0 16px 40px -22px rgba(15, 23, 42, 0.28);
+    }
+
+    :root[data-theme="dark"] {
+      --bg: radial-gradient(circle at 15% 10%, rgba(20, 184, 166, 0.14), transparent 42%),
+            radial-gradient(circle at 88% 12%, rgba(59, 130, 246, 0.14), transparent 42%),
+            linear-gradient(155deg, #0f141a 0%, #151c24 100%);
+      --surface: rgba(255, 255, 255, 0.06);
+      --surface-strong: rgba(26, 33, 43, 0.88);
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f1f5f9;
+      --text-soft: #94a3b8;
+      --accent: #2dd4bf;
+      --accent-hover: #14b8a6;
+      --accent-soft: rgba(45, 212, 191, 0.14);
+      --ok: #34d399;
+      --ok-bg: rgba(16, 185, 129, 0.16);
+      --warn: #fbbf24;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --err: #f87171;
+      --err-bg: rgba(239, 68, 68, 0.16);
+      --rim: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      --shadow: 0 20px 44px -22px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      border: 1px solid var(--border);
+    }
+
+    .titlebar {
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px 0 16px;
+      background: var(--surface-strong);
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--rim);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+    .brand-dot {
+      width: 22px; height: 22px; border-radius: 7px;
+      background: linear-gradient(135deg, #0f766e, #0ea5e9);
+      display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 800;
+    }
+    .badge {
+      font-size: 10.5px; font-weight: 600;
+      padding: 2px 7px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+    }
+    .win-btns { display: flex; align-items: center; gap: 4px; }
+    .icon-btn {
+      width: 28px; height: 28px; border-radius: 8px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--text-soft); cursor: pointer; font-size: 13px;
+      display: grid; place-items: center; transition: 0.15s;
+    }
+    .icon-btn:hover { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .icon-btn.close:hover { background: #dc2626; color: #fff; }
+
+    .stepper {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      padding: 12px 24px 4px; flex-shrink: 0;
+    }
+    .step-pill {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11.5px; font-weight: 600; color: var(--text-soft);
+      opacity: 0.6;
+    }
+    .step-pill.active { color: var(--accent); opacity: 1; }
+    .step-pill.done { color: var(--ok); opacity: 0.9; }
+    .step-num {
+      width: 20px; height: 20px; border-radius: 999px;
+      border: 1px solid currentColor;
+      display: grid; place-items: center; font-size: 10.5px;
+    }
+    .step-sep { width: 22px; height: 1px; background: var(--border); }
+
+    .content {
+      flex: 1; padding: 16px 28px 12px;
+      overflow-y: auto; display: flex; flex-direction: column;
+    }
+
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(18px) saturate(135%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--rim), var(--shadow);
+      padding: 18px 20px;
+    }
+
+    .welcome {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; gap: 14px;
+    }
+    .hero-icon {
+      width: 64px; height: 64px; border-radius: 20px;
+      background: linear-gradient(135deg, #0f766e, #0284c7);
+      display: grid; place-items: center; color: #fff; font-size: 26px; font-weight: 800;
+      box-shadow: 0 14px 30px -12px rgba(15, 118, 110, 0.55);
+    }
+    h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    h2 { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+    .lead { font-size: 13px; color: var(--text-soft); max-width: 470px; line-height: 1.55; }
+
+    .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+    .mode-card {
+      text-align: left; padding: 16px; border-radius: 15px;
+      background: var(--surface); border: 1.5px solid var(--border);
+      box-shadow: var(--rim); cursor: pointer; transition: 0.16s;
+      color: var(--text); display: flex; flex-direction: column; gap: 8px;
+    }
+    .mode-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .mode-card.selected { border-color: var(--accent); background: var(--accent-soft); }
+    .mode-icon { font-size: 22px; }
+    .mode-title { font-size: 13.5px; font-weight: 700; }
+    .mode-desc { font-size: 11.5px; color: var(--text-soft); line-height: 1.45; }
+    .mode-tag {
+      align-self: flex-start; margin-top: auto;
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: var(--surface-strong); border: 1px solid var(--border); color: var(--text-soft);
+    }
+
+    .form-grid { display: flex; flex-direction: column; gap: 11px; margin-top: 10px; }
+    label.field-label { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-soft); margin-bottom: 4px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    input[type="text"], input[type="number"] {
+      flex: 1; height: 34px; padding: 0 10px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface-strong);
+      color: var(--text); font-size: 12.5px; outline: none; user-select: text;
+    }
+    input:focus { border-color: var(--accent); }
+
+    .check-row {
+      display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text);
+      cursor: pointer;
+    }
+    .check-row input { width: 15px; height: 15px; accent-color: #0f766e; }
+
+    .status-pill {
+      font-size: 11.5px; padding: 6px 10px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .status-ok { background: var(--ok-bg); color: var(--ok); }
+    .status-warn { background: var(--warn-bg); color: var(--warn); }
+    .status-err { background: var(--err-bg); color: var(--err); }
+    .status-info { background: var(--accent-soft); color: var(--accent); }
+
+    .btn {
+      height: 34px; padding: 0 14px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface-strong);
+      color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer;
+      transition: 0.14s; white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: #0f766e; border-color: #0f766e; color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: #0d5f59; border-color: #0d5f59; }
+    .btn-sm { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: 8px; }
+
+    .found-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .found-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; border-radius: 10px;
+      background: var(--surface-strong); border: 1px solid var(--border);
+      cursor: pointer; font-size: 12px;
+    }
+    .found-item:hover { border-color: var(--accent); }
+    .found-item.selected { border-color: var(--accent); background: var(--accent-soft); }
+
+    .progress-wrap { margin-top: 18px; }
+    .progress-track {
+      height: 10px; border-radius: 999px; background: var(--surface-strong);
+      border: 1px solid var(--border); overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #0f766e, #0284c7);
+      transition: width 0.25s ease;
+    }
+
+    .summary-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 12px; text-align: left; }
+    .summary-list li {
+      font-size: 12px; color: var(--text-soft); padding: 6px 10px;
+      border-radius: 9px; background: var(--surface-strong); border: 1px solid var(--border);
+    }
+
+    .footer {
+      height: 58px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 28px; border-top: 1px solid var(--border);
+      background: var(--surface-strong); flex-shrink: 0;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <div class="brand-dot" data-tauri-drag-region>FK</div>
+        <span data-tauri-drag-region>Firma Kayıt Kurulum</span>
+        <span id="ver-badge" class="badge" data-tauri-drag-region>v0.11.0</span>
+      </div>
+      <div class="win-btns">
+        <button class="icon-btn" id="theme-btn" title="Tema Değiştir">☾</button>
+        <button class="icon-btn" id="min-btn" title="Küçült">—</button>
+        <button class="icon-btn close" id="close-btn" title="Kapat">✕</button>
+      </div>
+    </div>
+
+    <div class="stepper" id="stepper">
+      <div class="step-pill active" data-s="0"><span class="step-num">1</span>Hoş Geldiniz</div>
+      <div class="step-sep"></div>
+      <div class="step-pill" data-s="1"><span class="step-num">2</span>Kurulum Türü</div>
+      <div class="step-sep"></div>
+      <div class="step-pill" data-s="2"><span class="step-num">3</span>Ayarlar</div>
+      <div class="step-sep"></div>
+      <div class="step-pill" data-s="3"><span class="step-num">4</span>Kurulum</div>
+    </div>
+
+    <main class="content">
+      <!-- STEP 0: WELCOME -->
+      <section id="step-0" class="welcome">
+        <div class="hero-icon">FK</div>
+        <h1>Firma Kayıt Sistemi'ne Hoş Geldiniz</h1>
+        <p class="lead">
+          Sistemimizi tercih ettiğiniz için teşekkür ederiz. Bu sihirbaz, bilgisayarınızın rolüne göre
+          sunucu, istemci veya tek bilgisayar kurulumunu birkaç adımda güvenle tamamlamanıza yardımcı olur.
+        </p>
+        <div id="asset-hint" class="status-pill status-info" style="font-size:11.5px;">
+          Kurulum kaynakları kontrol ediliyor...
+        </div>
+      </section>
+
+      <!-- STEP 1: MODE -->
+      <section id="step-1" class="hidden">
+        <h2>Ne kurmak istiyorsunuz?</h2>
+        <p class="lead" style="max-width:none;">Bilgisayarınızın ofisteki kullanım şekline uygun olan seçeneği belirleyin.</p>
+        <div class="modes">
+          <button type="button" class="mode-card selected" data-mode="server">
+            <div class="mode-icon">🖥️</div>
+            <div class="mode-title">Sunucu (Ana Makine)</div>
+            <div class="mode-desc">7/24 çalışan ofis bilgisayarı veya uzak masaüstü. Veritabanı burada güvenle saklanır.</div>
+            <span class="mode-tag">Örn. 172.17.70.11</span>
+          </button>
+          <button type="button" class="mode-card" data-mode="client">
+            <div class="mode-icon">💻</div>
+            <div class="mode-title">İstemci (Personel PC)</div>
+            <div class="mode-desc">Ağdaki veya sabit IP'deki sunucuya bağlanır. Kendi veritabanı tutmaz.</div>
+            <span class="mode-tag">Otomatik / Sabit IP</span>
+          </button>
+          <button type="button" class="mode-card" data-mode="standalone">
+            <div class="mode-icon">🏠</div>
+            <div class="mode-title">Tek Bilgisayar</div>
+            <div class="mode-desc">Ayrı sunucusu olmayan küçük ofisler için. Sunucu ve istemci aynı PC'ye kurulur.</div>
+            <span class="mode-tag">Hepsi Bir Arada</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 2: CONFIG -->
+      <section id="step-2" class="hidden">
+        <!-- SERVER CONFIG -->
+        <div id="cfg-server" class="card hidden">
+          <h2>Sunucu Ayarları</h2>
+          <p class="lead" style="font-size:12px;">Mevcut bir veri klasörü seçerseniz eski kayıtlarınıza ve şifreleme anahtarınıza dokunulmaz.</p>
+          <div class="form-grid">
+            <div>
+              <label class="field-label">Program Kurulum Klasörü</label>
+              <div class="row">
+                <input type="text" id="srv-install-dir" />
+                <button class="btn" id="btn-pick-srv-dir">Seç...</button>
+              </div>
+            </div>
+            <div>
+              <label class="field-label">Veri Dosyaları Klasörü (Veritabanı, Yedekler, Anahtar)</label>
+              <div class="row">
+                <input type="text" id="srv-data-dir" />
+                <button class="btn" id="btn-pick-data-dir">Seç...</button>
+              </div>
+            </div>
+            <div>
+              <label class="field-label">Sunucu Portu</label>
+              <div class="row">
+                <input type="number" id="srv-port" value="8787" min="1024" max="65535" style="max-width:120px;" />
+                <button class="btn" id="btn-check-port">Portu Kontrol Et</button>
+              </div>
+              <div id="port-status" class="status-pill status-info hidden" style="margin-top:6px;"></div>
+            </div>
+            <label class="check-row"><input type="checkbox" id="srv-autostart" checked /> Windows açılışında otomatik başlat</label>
+            <label class="check-row"><input type="checkbox" id="srv-shortcut" checked /> Masaüstü kısayolu oluştur</label>
+            <label class="check-row"><input type="checkbox" id="srv-launch" checked /> Kurulum bitince sunucu başlatıcısını aç</label>
+          </div>
+        </div>
+
+        <!-- CLIENT CONFIG -->
+        <div id="cfg-client" class="card hidden">
+          <h2>İstemci Bağlantı Ayarları</h2>
+          <p class="lead" style="font-size:12px;">Aynı ağdaki sunucuyu otomatik tarayın veya uzak sunucunun sabit IP ve port adresini girin.</p>
+          <div class="form-grid">
+            <div>
+              <div class="row" style="justify-content:space-between; margin-bottom:4px;">
+                <label class="field-label" style="margin:0;">Aynı Ağda Otomatik Keşif (UDP 8788)</label>
+                <button class="btn btn-sm" id="btn-discover">Ağı Tara</button>
+              </div>
+              <div id="discovered-list" class="found-list"></div>
+            </div>
+            <div>
+              <label class="field-label">Sunucu Adresi (Sabit IP / Uzak Masaüstü için)</label>
+              <div class="row">
+                <input type="text" id="cli-url" placeholder="http://172.17.70.11:8787" />
+                <button class="btn" id="btn-test-url">Bağlantıyı Test Et</button>
+              </div>
+              <div id="url-status" class="status-pill status-info hidden" style="margin-top:6px;"></div>
+            </div>
+            <label class="check-row"><input type="checkbox" id="cli-launch" checked /> Kurulum bitince uygulamayı aç</label>
+          </div>
+        </div>
+
+        <!-- STANDALONE CONFIG -->
+        <div id="cfg-standalone" class="card hidden">
+          <h2>Tek Bilgisayar Ayarları</h2>
+          <p class="lead" style="font-size:12px;">
+            Sunucu ve istemci aynı bilgisayara kurulur. Sunucu varsayılan olarak yalnızca bu PC'den erişilebilen
+            <strong>127.0.0.1</strong> adresinde çalışır (güvenlik duvarı uyarısı çıkmaz).
+          </p>
+          <div class="form-grid">
+            <div>
+              <label class="field-label">Veri Dosyaları Klasörü</label>
+              <div class="row">
+                <input type="text" id="std-data-dir" />
+                <button class="btn" id="btn-pick-std-data">Seç...</button>
+              </div>
+            </div>
+            <div>
+              <label class="field-label">Yerel Port</label>
+              <div class="row">
+                <input type="number" id="std-port" value="8787" min="1024" max="65535" style="max-width:120px;" />
+                <span class="status-pill status-ok" style="padding:5px 10px;">İleride 2. PC için ağa açılabilir</span>
+              </div>
+            </div>
+            <label class="check-row"><input type="checkbox" id="std-autostart" checked /> Windows açılışında yerel sunucuyu otomatik başlat</label>
+            <label class="check-row"><input type="checkbox" id="std-shortcut" checked /> Masaüstüne kısayol oluştur</label>
+            <label class="check-row"><input type="checkbox" id="std-launch" checked /> Kurulum bitince uygulamayı başlat</label>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 3: PROGRESS / DONE -->
+      <section id="step-3" class="hidden" style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+        <div id="installing-box" class="card" style="text-align:center; padding:28px;">
+          <h2 id="prog-step">Kurulum hazırlanıyor...</h2>
+          <p class="lead" id="prog-detail" style="margin:6px auto 0; font-size:12.5px;">Lütfen bekleyin, pencereyi kapatmayın.</p>
+          <div class="progress-wrap">
+            <div class="progress-track"><div class="progress-bar" id="prog-bar"></div></div>
+            <div id="prog-pct" style="font-size:11.5px; color:var(--text-soft); margin-top:6px;">0%</div>
+          </div>
+        </div>
+
+        <div id="done-box" class="card hidden" style="text-align:center; padding:24px;">
+          <div class="hero-icon" id="done-icon" style="width:54px; height:54px; margin:0 auto 12px; font-size:24px;">✓</div>
+          <h2 id="done-title">Kurulum Tamamlandı</h2>
+          <p class="lead" id="done-msg" style="margin:4px auto 0; font-size:12.5px;"></p>
+          <ul id="done-summary" class="summary-list"></ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <button class="btn" id="btn-back" disabled>← Geri</button>
+      <div style="display:flex; gap:8px;">
+        <button class="btn hidden" id="btn-launch-done">Uygulamayı Başlat</button>
+        <button class="btn btn-primary" id="btn-next">Başla →</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const { invoke } = window.__TAURI__.core;
+    const { listen } = window.__TAURI__.event;
+    const appWindow = window.__TAURI__.window.getCurrentWindow();
+
+    let step = 0;
+    let mode = "server";
+    let defaultPaths = { server_install_dir: "C:\\FirmaKayitServer", data_dir: "C:\\FirmaKayitData", version: "0.11.0" };
+    let lastLaunchPath = null;
+
+    // Theme
+    const themeBtn = document.getElementById("theme-btn");
+    const savedTheme = localStorage.getItem("fk_setup_theme") || "light";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+    themeBtn.textContent = savedTheme === "dark" ? "☀" : "☾";
+    themeBtn.onclick = () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("fk_setup_theme", next);
+      themeBtn.textContent = next === "dark" ? "☀" : "☾";
+    };
+
+    document.getElementById("min-btn").onclick = () => appWindow.minimize();
+    document.getElementById("close-btn").onclick = () => appWindow.close();
+
+    // Progress listener
+    listen("setup-progress", (e) => {
+      const { percent, step: s, detail } = e.payload;
+      document.getElementById("prog-bar").style.width = `${percent}%`;
+      document.getElementById("prog-pct").textContent = `${percent}%`;
+      document.getElementById("prog-step").textContent = s;
+      document.getElementById("prog-detail").textContent = detail;
+    });
+
+    // Mode selection
+    document.querySelectorAll(".mode-card").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".mode-card").forEach((b) => b.classList.remove("selected"));
+        btn.classList.add("selected");
+        mode = btn.dataset.mode;
+      };
+    });
+
+    function renderStep() {
+      [0, 1, 2, 3].forEach((i) => {
+        document.getElementById(`step-${i}`).classList.toggle("hidden", i !== step);
+      });
+      document.querySelectorAll(".step-pill").forEach((el) => {
+        const s = Number(el.dataset.s);
+        el.classList.toggle("active", s === step);
+        el.classList.toggle("done", s < step);
+      });
+
+      const back = document.getElementById("btn-back");
+      const next = document.getElementById("btn-next");
+      back.disabled = step === 0 || step === 3;
+      next.classList.remove("hidden");
+
+      if (step === 0) {
+        next.textContent = "Başla →";
+      } else if (step === 1) {
+        next.textContent = "Devam Et →";
+      } else if (step === 2) {
+        document.getElementById("cfg-server").classList.toggle("hidden", mode !== "server");
+        document.getElementById("cfg-client").classList.toggle("hidden", mode !== "client");
+        document.getElementById("cfg-standalone").classList.toggle("hidden", mode !== "standalone");
+        next.textContent = "Kurulumu Başlat";
+      } else if (step === 3) {
+        next.textContent = "Kapat";
+      }
+    }
+
+    document.getElementById("btn-back").onclick = () => {
+      if (step > 0 && step < 3) { step--; renderStep(); }
+    };
+
+    document.getElementById("btn-next").onclick = async () => {
+      if (step === 0 || step === 1) {
+        step++;
+        renderStep();
+        if (step === 2 && mode === "server") checkPortAction();
+        if (step === 2 && mode === "client") discoverAction();
+      } else if (step === 2) {
+        await startInstall();
+      } else if (step === 3) {
+        appWindow.close();
+      }
+    };
+
+    // Pickers
+    document.getElementById("btn-pick-srv-dir").onclick = async () => {
+      const p = await invoke("pick_folder", { defaultPath: document.getElementById("srv-install-dir").value });
+      if (p) document.getElementById("srv-install-dir").value = p;
+    };
+    document.getElementById("btn-pick-data-dir").onclick = async () => {
+      const p = await invoke("pick_folder", { defaultPath: document.getElementById("srv-data-dir").value });
+      if (p) document.getElementById("srv-data-dir").value = p;
+    };
+    document.getElementById("btn-pick-std-data").onclick = async () => {
+      const p = await invoke("pick_folder", { defaultPath: document.getElementById("std-data-dir").value });
+      if (p) document.getElementById("std-data-dir").value = p;
+    };
+
+    // Port check
+    async function checkPortAction() {
+      const port = Number(document.getElementById("srv-port").value) || 8787;
+      const box = document.getElementById("port-status");
+      box.classList.remove("hidden", "status-ok", "status-warn", "status-info");
+      const res = await invoke("check_port", { port });
+      if (res.available) {
+        box.classList.add("status-ok");
+        box.innerHTML = `<span>✓ ${res.message}</span>`;
+      } else {
+        box.classList.add("status-warn");
+        box.innerHTML = `<span>⚠ ${res.message}</span>`;
+        const b = document.createElement("button");
+        b.className = "btn btn-sm";
+        b.textContent = `${res.suggested_port} Kullan`;
+        b.onclick = () => { document.getElementById("srv-port").value = res.suggested_port; checkPortAction(); };
+        box.appendChild(b);
+      }
+    }
+    document.getElementById("btn-check-port").onclick = checkPortAction;
+
+    // LAN discovery
+    async function discoverAction() {
+      const list = document.getElementById("discovered-list");
+      list.innerHTML = `<div class="status-pill status-info">Ağ taranıyor...</div>`;
+      try {
+        const items = await invoke("discover_servers");
+        if (!items || items.length === 0) {
+          list.innerHTML = `<div class="status-pill status-warn">Ağda otomatik sunucu bulunamadı. Farklı ağda veya uzak masaüstündeyseniz aşağıya IP:Port yazın.</div>`;
+          return;
+        }
+        list.innerHTML = "";
+        items.forEach((s) => {
+          const el = document.createElement("div");
+          el.className = "found-item";
+          el.innerHTML = `<div><strong>${s.url}</strong> <span style="color:var(--text-soft)">v${s.version} · ${s.total_firms} firma</span></div><span class="badge">Seç</span>`;
+          el.onclick = () => {
+            document.getElementById("cli-url").value = s.url;
+            document.querySelectorAll(".found-item").forEach((x) => x.classList.remove("selected"));
+            el.classList.add("selected");
+            testUrlAction();
+          };
+          list.appendChild(el);
+        });
+      } catch {
+        list.innerHTML = `<div class="status-pill status-warn">Ağ taraması tamamlanamadı.</div>`;
+      }
+    }
+    document.getElementById("btn-discover").onclick = discoverAction;
+
+    // Fixed IP test
+    async function testUrlAction() {
+      const url = document.getElementById("cli-url").value.trim();
+      const box = document.getElementById("url-status");
+      if (!url) return;
+      box.classList.remove("hidden", "status-ok", "status-err", "status-info");
+      box.classList.add("status-info");
+      box.textContent = "Bağlantı test ediliyor...";
+      const res = await invoke("test_server_url", { url });
+      box.classList.remove("status-info");
+      if (res.ok) {
+        document.getElementById("cli-url").value = res.url;
+        box.classList.add("status-ok");
+        box.textContent = `✓ Bağlandı — Sunucu v${res.version} (${res.total_firms} firma)`;
+      } else {
+        box.classList.add("status-err");
+        box.textContent = `✕ ${res.error || "Bağlanılamadı."}`;
+      }
+    }
+    document.getElementById("btn-test-url").onclick = testUrlAction;
+
+    // Install
+    async function startInstall() {
+      step = 3;
+      renderStep();
+      document.getElementById("installing-box").classList.remove("hidden");
+      document.getElementById("done-box").classList.add("hidden");
+      document.getElementById("btn-next").disabled = true;
+      document.getElementById("btn-launch-done").classList.add("hidden");
+
+      try {
+        let res;
+        if (mode === "server") {
+          res = await invoke("install_server", {
+            opts: {
+              install_dir: document.getElementById("srv-install-dir").value.trim(),
+              data_dir: document.getElementById("srv-data-dir").value.trim(),
+              port: Number(document.getElementById("srv-port").value) || 8787,
+              autostart: document.getElementById("srv-autostart").checked,
+              desktop_shortcut: document.getElementById("srv-shortcut").checked,
+              launch_after: document.getElementById("srv-launch").checked,
+            },
+          });
+        } else if (mode === "client") {
+          const url = document.getElementById("cli-url").value.trim();
+          if (!url) throw new Error("Lütfen sunucu IP/adresini girin veya ağdan seçin.");
+          res = await invoke("install_client", {
+            opts: {
+              server_url: url,
+              launch_after: document.getElementById("cli-launch").checked,
+            },
+          });
+        } else {
+          res = await invoke("install_standalone", {
+            opts: {
+              install_dir: defaultPaths.server_install_dir,
+              data_dir: document.getElementById("std-data-dir").value.trim(),
+              port: Number(document.getElementById("std-port").value) || 8787,
+              autostart: document.getElementById("std-autostart").checked,
+              desktop_shortcut: document.getElementById("std-shortcut").checked,
+              launch_after: document.getElementById("std-launch").checked,
+            },
+          });
+        }
+
+        document.getElementById("installing-box").classList.add("hidden");
+        document.getElementById("done-box").classList.remove("hidden");
+        document.getElementById("done-icon").textContent = "✓";
+        document.getElementById("done-icon").style.background = "linear-gradient(135deg, #059669, #0d9488)";
+        document.getElementById("done-title").textContent = "Teşekkürler, Kurulum Tamamlandı!";
+        document.getElementById("done-msg").textContent = res.message;
+        const ul = document.getElementById("done-summary");
+        ul.innerHTML = (res.summary || []).map((x) => `<li>${x}</li>`).join("");
+        lastLaunchPath = res.launch_path || null;
+        if (lastLaunchPath) {
+          document.getElementById("btn-launch-done").classList.remove("hidden");
+        }
+      } catch (err) {
+        document.getElementById("installing-box").classList.add("hidden");
+        document.getElementById("done-box").classList.remove("hidden");
+        document.getElementById("done-icon").textContent = "!";
+        document.getElementById("done-icon").style.background = "linear-gradient(135deg, #dc2626, #b91c1c)";
+        document.getElementById("done-title").textContent = "Kurulum Tamamlanamadı";
+        document.getElementById("done-msg").textContent = String(err.message || err);
+        document.getElementById("done-summary").innerHTML = "";
+        document.getElementById("btn-back").disabled = false;
+      } finally {
+        document.getElementById("btn-next").disabled = false;
+      }
+    }
+
+    document.getElementById("btn-launch-done").onclick = async () => {
+      if (lastLaunchPath) {
+        await invoke("launch_app", { path: lastLaunchPath });
+      }
+    };
+
+    // Init
+    (async () => {
+      try {
+        defaultPaths = await invoke("get_default_paths");
+        document.getElementById("ver-badge").textContent = `v${defaultPaths.version}`;
+        document.getElementById("srv-install-dir").value = defaultPaths.server_install_dir;
+        document.getElementById("srv-data-dir").value = defaultPaths.data_dir;
+        document.getElementById("std-data-dir").value = defaultPaths.data_dir;
+
+        const assets = await invoke("check_local_assets");
+        const hint = document.getElementById("asset-hint");
+        if (assets.has_server && assets.has_launcher && assets.has_client) {
+          hint.className = "status-pill status-ok";
+          hint.textContent = "✓ Tüm kurulum dosyaları yerel klasörde hazır (çevrimdışı kurulum).";
+        } else {
+          hint.className = "status-pill status-info";
+          hint.textContent = "Eksik dosyalar GitHub üzerinden en güncel sürümle otomatik indirilecek.";
+        }
+      } catch {
+        // ignore in preview
+      }
+      renderStep();
+    })();
+  </script>
+</body>
+</html>

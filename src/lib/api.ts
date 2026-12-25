@@ -14,7 +14,7 @@ import type {
 
 const STORAGE_KEY = "firma_kayit_server_url";
 const CLIENT_ID_KEY = "firma_kayit_client_id";
-export const CLIENT_VERSION = "0.10.0";
+export const CLIENT_VERSION = "0.11.0";
 
 function getClientId(): string {
   try {

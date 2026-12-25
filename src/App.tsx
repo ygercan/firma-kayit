@@ -249,8 +249,20 @@ export default function App() {
   );
 
   useEffect(() => {
-    loadList("");
-    loadExpiringAlerts(true);
+    (async () => {
+      try {
+        if (isTauriRuntime() && !localStorage.getItem("firma_kayit_server_url")) {
+          const setupUrl = await invoke<string | null>("read_setup_server_url");
+          if (setupUrl) {
+            const cleaned = setServerUrl(setupUrl);
+            setServerUrlState(cleaned);
+          }
+        }
+      } catch {
+        // ignore if setup config does not exist
+      }
+      await Promise.all([loadList(""), loadExpiringAlerts(true)]);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
