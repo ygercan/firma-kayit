@@ -36,7 +36,18 @@ jobs:
 
       - name: Build firma-server (release)
         working-directory: server
-        run: cargo build --release
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo build --release 2>&1 | tee server-build.log || {
+            echo "### Server Build Error" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 60 server-build.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            ERR_MSG=$(tail -n 25 server-build.log | tr '\r\n' ' ' | sed 's/%/%25/g')
+            echo "::error title=ServerBuildError::$ERR_MSG"
+            exit 1
+          }
 
       - name: Stage release binary
         shell: bash

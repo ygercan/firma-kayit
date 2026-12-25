@@ -135,8 +135,10 @@ fn migrate_clean_json_fields(conn: &Connection) -> Result<bool> {
         let mut stmt = conn.prepare(
             "SELECT id, firma_bilgileri, faaliyet_bilgileri, sgk_iskur_bilgileri FROM firms",
         )?;
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-            .collect::<Result<Vec<_>, _>>()?
+        let out = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        out
     };
 
     let mut any_changed = false;
@@ -158,8 +160,10 @@ fn migrate_clean_json_fields(conn: &Connection) -> Result<bool> {
 fn migrate_legacy_officials(conn: &Connection) -> Result<()> {
     let rows: Vec<(String, String)> = {
         let mut stmt = conn.prepare("SELECT id, faaliyet_bilgileri FROM firms")?;
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<Vec<_>, _>>()?
+        let out = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        out
     };
 
     for (firm_id, fab_raw) in rows {
