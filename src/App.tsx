@@ -530,7 +530,7 @@ export default function App() {
               style={{ color: "var(--lg-text-soft)" }}
               data-tauri-drag-region
             >
-              v0.9.0
+              v0.10.0
             </span>
           </div>
         </div>
