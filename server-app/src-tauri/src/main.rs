@@ -269,6 +269,21 @@ fn stop_server_process(state: &SharedState, manual: bool) {
         let _ = child.kill();
         let _ = child.wait();
     }
+
+    // Also terminate any orphaned/unmanaged firma-server instance still holding the port.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        for name in ["firma-server-windows-x64.exe", "firma-server.exe"] {
+            let _ = Command::new("taskkill")
+                .args(["/F", "/IM", name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
 }
 
 fn is_child_running(state: &SharedState) -> bool {
@@ -651,14 +666,36 @@ async fn apply_server_update(state: tauri::State<'_, SharedState>) -> Result<Str
     fs::write(&staged, &bytes).map_err(|e| format!("Dosya yazılamadı: {}", e))?;
 
     stop_server_process(state.inner(), true);
-    std::thread::sleep(Duration::from_millis(350));
+    std::thread::sleep(Duration::from_millis(600));
     apply_staged_if_exists(&server_exe)?;
     spawn_server_process(state.inner())?;
 
-    Ok(format!(
-        "Sunucu v{} sürümüne güncellendi ve yeniden başlatıldı.",
-        info.latest_version
-    ))
+    let port = load_or_create_config().port();
+    let mut verified_ver: Option<String> = None;
+    for _ in 0..12 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if let Some(h) = fetch_health(port).await {
+            verified_ver = h.get("version").and_then(|v| v.as_str()).map(|s| s.to_string());
+            if verified_ver.as_deref() == Some(info.latest_version.as_str()) {
+                break;
+            }
+        }
+    }
+
+    match verified_ver {
+        Some(ref v) if v == &info.latest_version => Ok(format!(
+            "Sunucu v{} sürümüne güncellendi ve doğrulandı.",
+            v
+        )),
+        Some(v) => Err(format!(
+            "Yeni dosya indirildi ancak port {} üzerinde hâlâ v{} çalışıyor. Görev Yöneticisi'nden eski firma-server sürecini kapatıp Başlat'a basın.",
+            port, v
+        )),
+        None => Err(format!(
+            "Sunucu güncellendi ancak port {} üzerinden henüz yanıt alınamadı. Başlat'a basıp kontrol edin.",
+            port
+        )),
+    }
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
