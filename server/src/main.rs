@@ -509,6 +509,8 @@ fn fetch_firm_detail(conn: &Connection, id: &str) -> Result<Option<FirmDetail>, 
                     bank_accounts: Vec::new(),
                     notes: Vec::new(),
                     subcontractors: Vec::new(),
+                    officials: Vec::new(),
+                    partners: Vec::new(),
                 })
             },
         )
@@ -581,6 +583,43 @@ fn fetch_firm_detail(conn: &Connection, id: &str) -> Result<Option<FirmDetail>, 
                 kurum_tipi: r.get(4)?,
                 sozlesme_tarihi: r.get(5)?,
                 aciklama: r.get(6)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, firm_id, ad_soyad, tckn, gorev, yetki_sekli, baslangic_tarihi, bitis_tarihi, aciklama FROM officials WHERE firm_id = ?1 ORDER BY ad_soyad ASC",
+    )?;
+    firm.officials = stmt
+        .query_map(params![id], |r| {
+            Ok(Official {
+                id: r.get(0)?,
+                firm_id: r.get(1)?,
+                ad_soyad: r.get(2)?,
+                tckn: r.get(3)?,
+                gorev: r.get(4)?,
+                yetki_sekli: r.get(5)?,
+                baslangic_tarihi: r.get(6)?,
+                bitis_tarihi: r.get(7)?,
+                aciklama: r.get(8)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, firm_id, ortak_tipi, ad_soyad, tckn_vkn, pay_orani, pay_tutari, aciklama FROM partners WHERE firm_id = ?1 ORDER BY ad_soyad ASC",
+    )?;
+    firm.partners = stmt
+        .query_map(params![id], |r| {
+            Ok(Partner {
+                id: r.get(0)?,
+                firm_id: r.get(1)?,
+                ortak_tipi: r.get(2)?,
+                ad_soyad: r.get(3)?,
+                tckn_vkn: r.get(4)?,
+                pay_orani: r.get(5)?,
+                pay_tutari: r.get(6)?,
+                aciklama: r.get(7)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -1019,6 +1058,206 @@ async fn delete_subcontractor(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn add_official(
+    State(state): State<Arc<AppState>>,
+    Path(firm_id): Path<String>,
+    Json(payload): Json<CreateOfficialPayload>,
+) -> Result<(StatusCode, Json<Official>), (StatusCode, Json<Value>)> {
+    let ad = payload.ad_soyad.trim();
+    if ad.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Yetkili adı soyadı zorunludur." })),
+        ));
+    }
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    let id = Uuid::new_v4().to_string();
+    let yetki_sekli = if payload.yetki_sekli.trim().is_empty() {
+        "Münferiden"
+    } else {
+        payload.yetki_sekli.trim()
+    };
+    conn.execute(
+        "INSERT INTO officials (id, firm_id, ad_soyad, tckn, gorev, yetki_sekli, baslangic_tarihi, bitis_tarihi, aciklama)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            id,
+            firm_id,
+            ad,
+            payload.tckn.trim(),
+            payload.gorev.trim(),
+            yetki_sekli,
+            payload.baslangic_tarihi.trim(),
+            payload.bitis_tarihi.trim(),
+            payload.aciklama.trim(),
+        ],
+    )
+    .map_err(internal_err)?;
+    drop(conn);
+    log_event(&state, &format!("Yetkili eklendi: {} (firma={})", ad, firm_id));
+    emit_event(&state, "official_add", &firm_id);
+
+    Ok((
+        StatusCode::CREATED,
+        Json(Official {
+            id,
+            firm_id,
+            ad_soyad: ad.to_string(),
+            tckn: payload.tckn.trim().to_string(),
+            gorev: payload.gorev.trim().to_string(),
+            yetki_sekli: yetki_sekli.to_string(),
+            baslangic_tarihi: payload.baslangic_tarihi.trim().to_string(),
+            bitis_tarihi: payload.bitis_tarihi.trim().to_string(),
+            aciklama: payload.aciklama.trim().to_string(),
+        }),
+    ))
+}
+
+async fn delete_official(
+    State(state): State<Arc<AppState>>,
+    Path((firm_id, official_id)): Path<(String, String)>,
+) -> Result<StatusCode, (StatusCode, Json<Value>)> {
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    conn.execute(
+        "DELETE FROM officials WHERE id = ?1 AND firm_id = ?2",
+        params![official_id, firm_id],
+    )
+    .map_err(internal_err)?;
+    drop(conn);
+    log_event(&state, &format!("Yetkili silindi: {} (firma={})", official_id, firm_id));
+    emit_event(&state, "official_delete", &firm_id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_partner(
+    State(state): State<Arc<AppState>>,
+    Path(firm_id): Path<String>,
+    Json(payload): Json<CreatePartnerPayload>,
+) -> Result<(StatusCode, Json<Partner>), (StatusCode, Json<Value>)> {
+    let ad = payload.ad_soyad.trim();
+    if ad.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Ortak adı / ünvanı zorunludur." })),
+        ));
+    }
+    let ortak_tipi = if payload.ortak_tipi.trim() == "Şirket" {
+        "Şirket"
+    } else {
+        "Şahıs"
+    };
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    let id = Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO partners (id, firm_id, ortak_tipi, ad_soyad, tckn_vkn, pay_orani, pay_tutari, aciklama)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id,
+            firm_id,
+            ortak_tipi,
+            ad,
+            payload.tckn_vkn.trim(),
+            payload.pay_orani.trim(),
+            payload.pay_tutari.trim(),
+            payload.aciklama.trim(),
+        ],
+    )
+    .map_err(internal_err)?;
+    drop(conn);
+    log_event(&state, &format!("Ortak eklendi: {} ({}, firma={})", ad, ortak_tipi, firm_id));
+    emit_event(&state, "partner_add", &firm_id);
+
+    Ok((
+        StatusCode::CREATED,
+        Json(Partner {
+            id,
+            firm_id,
+            ortak_tipi: ortak_tipi.to_string(),
+            ad_soyad: ad.to_string(),
+            tckn_vkn: payload.tckn_vkn.trim().to_string(),
+            pay_orani: payload.pay_orani.trim().to_string(),
+            pay_tutari: payload.pay_tutari.trim().to_string(),
+            aciklama: payload.aciklama.trim().to_string(),
+        }),
+    ))
+}
+
+async fn delete_partner(
+    State(state): State<Arc<AppState>>,
+    Path((firm_id, partner_id)): Path<(String, String)>,
+) -> Result<StatusCode, (StatusCode, Json<Value>)> {
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    conn.execute(
+        "DELETE FROM partners WHERE id = ?1 AND firm_id = ?2",
+        params![partner_id, firm_id],
+    )
+    .map_err(internal_err)?;
+    drop(conn);
+    log_event(&state, &format!("Ortak silindi: {} (firma={})", partner_id, firm_id));
+    emit_event(&state, "partner_delete", &firm_id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct ExpiringQuery {
+    days: Option<i64>,
+}
+
+async fn list_expiring_officials(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<ExpiringQuery>,
+) -> Result<Json<Vec<ExpiringOfficial>>, (StatusCode, Json<Value>)> {
+    let max_days = q.days.unwrap_or(30).max(0);
+    let today = Utc::now().date_naive();
+    let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT o.id, o.firm_id, f.tanitici_ad, o.ad_soyad, o.gorev, o.yetki_sekli, o.bitis_tarihi
+             FROM officials o
+             JOIN firms f ON f.id = o.firm_id
+             WHERE o.bitis_tarihi <> ''",
+        )
+        .map_err(internal_err)?;
+
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+            ))
+        })
+        .map_err(internal_err)?;
+
+    let mut items = Vec::new();
+    for row in rows {
+        let (id, firm_id, firm_name, ad_soyad, gorev, yetki_sekli, bitis_tarihi) =
+            row.map_err(internal_err)?;
+        let Ok(end_date) = chrono::NaiveDate::parse_from_str(bitis_tarihi.trim(), "%Y-%m-%d") else {
+            continue;
+        };
+        let kalan_gun = (end_date - today).num_days();
+        if kalan_gun <= max_days {
+            items.push(ExpiringOfficial {
+                id,
+                firm_id,
+                firm_name,
+                ad_soyad,
+                gorev,
+                yetki_sekli,
+                bitis_tarihi,
+                kalan_gun,
+            });
+        }
+    }
+    items.sort_by_key(|x| x.kalan_gun);
+    Ok(Json(items))
+}
+
 async fn list_portals(
     State(state): State<Arc<AppState>>,
     Path(firm_id): Path<String>,
@@ -1233,6 +1472,11 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         .route("/api/firms/:id/notes/:note_id", delete(delete_note))
         .route("/api/firms/:id/subcontractors", post(add_subcontractor))
         .route("/api/firms/:id/subcontractors/:sub_id", delete(delete_subcontractor))
+        .route("/api/firms/:id/officials", post(add_official))
+        .route("/api/firms/:id/officials/:official_id", delete(delete_official))
+        .route("/api/firms/:id/partners", post(add_partner))
+        .route("/api/firms/:id/partners/:partner_id", delete(delete_partner))
+        .route("/api/officials/expiring", get(list_expiring_officials))
         .route("/api/firms/:id/portals", get(list_portals))
         .route("/api/firms/:id/portals/:portal_key", put(upsert_portal).delete(delete_portal))
         .layer(cors)

@@ -62,6 +62,43 @@ pub struct Subcontractor {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Official {
+    pub id: String,
+    pub firm_id: String,
+    pub ad_soyad: String,
+    pub tckn: String,
+    pub gorev: String,
+    pub yetki_sekli: String,
+    pub baslangic_tarihi: String,
+    pub bitis_tarihi: String,
+    pub aciklama: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExpiringOfficial {
+    pub id: String,
+    pub firm_id: String,
+    pub firm_name: String,
+    pub ad_soyad: String,
+    pub gorev: String,
+    pub yetki_sekli: String,
+    pub bitis_tarihi: String,
+    pub kalan_gun: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Partner {
+    pub id: String,
+    pub firm_id: String,
+    pub ortak_tipi: String, // "Şahıs" | "Şirket"
+    pub ad_soyad: String,
+    pub tckn_vkn: String,
+    pub pay_orani: String,
+    pub pay_tutari: String,
+    pub aciklama: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FirmDetail {
     pub id: String,
     pub tanitici_ad: String,
@@ -85,6 +122,8 @@ pub struct FirmDetail {
     pub bank_accounts: Vec<BankAccount>,
     pub notes: Vec<Note>,
     pub subcontractors: Vec<Subcontractor>,
+    pub officials: Vec<Official>,
+    pub partners: Vec<Partner>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -216,4 +255,44 @@ pub struct UpsertPortalCredentialPayload {
     pub isyeri_sifresi: String,
     #[serde(default)]
     pub ek_not: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateOfficialPayload {
+    pub ad_soyad: String,
+    #[serde(default)]
+    pub tckn: String,
+    #[serde(default)]
+    pub gorev: String,
+    #[serde(default = "default_yetki_sekli")]
+    pub yetki_sekli: String,
+    #[serde(default)]
+    pub baslangic_tarihi: String,
+    #[serde(default)]
+    pub bitis_tarihi: String,
+    #[serde(default)]
+    pub aciklama: String,
+}
+
+fn default_yetki_sekli() -> String {
+    "Münferiden".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatePartnerPayload {
+    #[serde(default = "default_ortak_tipi")]
+    pub ortak_tipi: String,
+    pub ad_soyad: String,
+    #[serde(default)]
+    pub tckn_vkn: String,
+    #[serde(default)]
+    pub pay_orani: String,
+    #[serde(default)]
+    pub pay_tutari: String,
+    #[serde(default)]
+    pub aciklama: String,
+}
+
+fn default_ortak_tipi() -> String {
+    "Şahıs".to_string()
 }

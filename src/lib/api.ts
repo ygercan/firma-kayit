@@ -1,9 +1,12 @@
 import type {
   BankAccount,
   Branch,
+  ExpiringOfficial,
   FirmDetail,
   FirmListItem,
   Note,
+  Official,
+  Partner,
   PortalCredential,
   Stats,
   Subcontractor,
@@ -144,6 +147,26 @@ export const api = {
     request<void>(`/api/firms/${firmId}/subcontractors/${subId}`, {
       method: "DELETE",
     }),
+  addOfficial: (firmId: string, body: Omit<Official, "id" | "firm_id">) =>
+    request<Official>(`/api/firms/${firmId}/officials`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteOfficial: (firmId: string, officialId: string) =>
+    request<void>(`/api/firms/${firmId}/officials/${officialId}`, {
+      method: "DELETE",
+    }),
+  addPartner: (firmId: string, body: Omit<Partner, "id" | "firm_id">) =>
+    request<Partner>(`/api/firms/${firmId}/partners`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deletePartner: (firmId: string, partnerId: string) =>
+    request<void>(`/api/firms/${firmId}/partners/${partnerId}`, {
+      method: "DELETE",
+    }),
+  listExpiringOfficials: (days = 30) =>
+    request<ExpiringOfficial[]>(`/api/officials/expiring?days=${days}`),
   listPortals: (firmId: string) =>
     request<PortalCredential[]>(`/api/firms/${firmId}/portals`),
   upsertPortal: (

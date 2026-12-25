@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { CopyButton } from "../CopyButton";
 import type { FirmDetail } from "../../types/firm";
 import { api } from "../../lib/api";
 
@@ -7,6 +8,7 @@ interface TabProps {
   firm: FirmDetail;
   onRefresh: () => Promise<void>;
   onError: (msg: string) => void;
+  onCopied?: (msg: string) => void;
 }
 
 export const TaseronTab: React.FC<TabProps> = ({ firm, onRefresh, onError }) => {
@@ -160,7 +162,7 @@ export const TaseronTab: React.FC<TabProps> = ({ firm, onRefresh, onError }) => 
   );
 };
 
-export const BankaHesaplariTab: React.FC<TabProps> = ({ firm, onRefresh, onError }) => {
+export const BankaHesaplariTab: React.FC<TabProps> = ({ firm, onRefresh, onError, onCopied }) => {
   const [form, setForm] = useState({
     banka_adi: "",
     sube_adi: "",
@@ -272,7 +274,12 @@ export const BankaHesaplariTab: React.FC<TabProps> = ({ firm, onRefresh, onError
               <tr key={b.id} className="border-b border-slate-100 hover:bg-slate-50">
                 <td className="px-3 py-1.5 font-medium">{b.banka_adi}</td>
                 <td className="px-3 py-1.5">{b.sube_adi}</td>
-                <td className="px-3 py-1.5 font-mono">{b.iban}</td>
+                <td className="px-3 py-1.5 font-mono">
+                  <div className="inline-flex items-center gap-1">
+                    <span>{b.iban}</span>
+                    <CopyButton value={b.iban} label="IBAN" onCopied={onCopied} />
+                  </div>
+                </td>
                 <td className="px-3 py-1.5 font-mono">{b.hesap_no}</td>
                 <td className="px-3 py-1.5">{b.para_birimi}</td>
                 <td className="px-3 py-1.5 text-right">

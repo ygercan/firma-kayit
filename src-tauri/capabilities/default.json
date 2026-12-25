@@ -11,6 +11,7 @@
     "core:window:allow-close",
     "core:window:allow-is-maximized",
     "updater:default",
-    "process:default"
+    "process:default",
+    "notification:default"
   ]
 }

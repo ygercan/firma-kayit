@@ -53,6 +53,40 @@ export interface Subcontractor {
   aciklama: string;
 }
 
+export interface Official {
+  id: string;
+  firm_id: string;
+  ad_soyad: string;
+  tckn: string;
+  gorev: string;
+  yetki_sekli: string;
+  baslangic_tarihi: string;
+  bitis_tarihi: string;
+  aciklama: string;
+}
+
+export interface ExpiringOfficial {
+  id: string;
+  firm_id: string;
+  firm_name: string;
+  ad_soyad: string;
+  gorev: string;
+  yetki_sekli: string;
+  bitis_tarihi: string;
+  kalan_gun: number;
+}
+
+export interface Partner {
+  id: string;
+  firm_id: string;
+  ortak_tipi: "Şahıs" | "Şirket" | string;
+  ad_soyad: string;
+  tckn_vkn: string;
+  pay_orani: string;
+  pay_tutari: string;
+  aciklama: string;
+}
+
 export interface FirmDetail {
   id: string;
   tanitici_ad: string;
@@ -76,6 +110,8 @@ export interface FirmDetail {
   bank_accounts: BankAccount[];
   notes: Note[];
   subcontractors: Subcontractor[];
+  officials: Official[];
+  partners: Partner[];
 }
 
 export interface Stats {
@@ -133,5 +169,7 @@ export function createEmptyFirm(): FirmDetail {
     bank_accounts: [],
     notes: [],
     subcontractors: [],
+    officials: [],
+    partners: [],
   };
 }

@@ -345,3 +345,70 @@ fieldset:disabled label {
 [data-theme="dark"] .border-slate-100 {
   border-color: var(--lg-border-subtle);
 }
+
+/* Concentric rounded panel, flat hairline groups, copy buttons, and SGK box editor */
+.right-section {
+  border-radius: 20px;
+  background: var(--lg-surface-strong);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+}
+
+.hairline-group {
+  border-top: 1px solid var(--lg-border-subtle);
+  padding-top: 18px;
+  margin-top: 20px;
+}
+
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: var(--lg-text-soft);
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.copy-btn:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-accent);
+  border-color: var(--lg-border-subtle);
+}
+
+.copy-btn.copied {
+  color: #059669;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.sgk-box {
+  background: var(--lg-input-bg);
+  border: 1px solid var(--lg-border-subtle);
+  color: var(--lg-text);
+  border-radius: 8px;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  padding: 5px 4px;
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.sgk-box:focus {
+  border-color: var(--lg-accent);
+  box-shadow: 0 0 0 2px var(--lg-accent-soft);
+}

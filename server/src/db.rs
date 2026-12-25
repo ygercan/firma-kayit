@@ -155,6 +155,46 @@ fn migrate_clean_json_fields(conn: &Connection) -> Result<bool> {
     Ok(any_changed)
 }
 
+fn migrate_legacy_officials(conn: &Connection) -> Result<()> {
+    let rows: Vec<(String, String)> = {
+        let mut stmt = conn.prepare("SELECT id, faaliyet_bilgileri FROM firms")?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+
+    for (firm_id, fab_raw) in rows {
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM officials WHERE firm_id = ?1",
+            params![firm_id],
+            |r| r.get(0),
+        )?;
+        if count > 0 {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&fab_raw) else {
+            continue;
+        };
+        let ad = val
+            .get("yetkili_ad_soyad")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let tckn = val
+            .get("yetkili_tckn")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if !ad.is_empty() {
+            conn.execute(
+                "INSERT INTO officials (id, firm_id, ad_soyad, tckn, gorev, yetki_sekli, baslangic_tarihi, bitis_tarihi, aciklama)
+                 VALUES (?1, ?2, ?3, ?4, '', 'Münferiden', '', '', '')",
+                params![Uuid::new_v4().to_string(), firm_id, ad, tckn],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub fn quick_check(conn: &Connection) -> String {
     conn.query_row("PRAGMA quick_check;", [], |r| r.get::<_, String>(0))
         .unwrap_or_else(|e| format!("error: {}", e))
@@ -249,6 +289,31 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             UNIQUE(firm_id, portal_key),
             FOREIGN KEY (firm_id) REFERENCES firms(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS officials (
+            id TEXT PRIMARY KEY,
+            firm_id TEXT NOT NULL,
+            ad_soyad TEXT NOT NULL,
+            tckn TEXT NOT NULL DEFAULT '',
+            gorev TEXT NOT NULL DEFAULT '',
+            yetki_sekli TEXT NOT NULL DEFAULT 'Münferiden',
+            baslangic_tarihi TEXT NOT NULL DEFAULT '',
+            bitis_tarihi TEXT NOT NULL DEFAULT '',
+            aciklama TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (firm_id) REFERENCES firms(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS partners (
+            id TEXT PRIMARY KEY,
+            firm_id TEXT NOT NULL,
+            ortak_tipi TEXT NOT NULL DEFAULT 'Şahıs',
+            ad_soyad TEXT NOT NULL,
+            tckn_vkn TEXT NOT NULL DEFAULT '',
+            pay_orani TEXT NOT NULL DEFAULT '',
+            pay_tutari TEXT NOT NULL DEFAULT '',
+            aciklama TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (firm_id) REFERENCES firms(id) ON DELETE CASCADE
+        );
         "#,
     )?;
 
@@ -258,6 +323,9 @@ pub fn init_db(conn: &Connection) -> Result<()> {
     if dropped || cleaned {
         let _ = conn.execute_batch("VACUUM;");
     }
+
+    // One-time safe migration: move existing faaliyet_bilgileri.yetkili_* into officials if a firm has none yet.
+    migrate_legacy_officials(conn)?;
 
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM firms", [], |r| r.get(0))?;
     if count == 0 {

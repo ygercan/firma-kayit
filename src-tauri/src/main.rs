@@ -232,14 +232,27 @@ async fn open_portal_window(
     Ok(())
 }
 
+#[tauri::command]
+fn send_desktop_notification(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| format!("Bildirim gönderilemedi: {}", e))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             discover_servers,
             diagnose_server,
-            open_portal_window
+            open_portal_window,
+            send_desktop_notification
         ])
         .run(tauri::generate_context!())
         .expect("Tauri uygulaması başlatılamadı");
