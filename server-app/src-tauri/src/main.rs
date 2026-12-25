@@ -730,10 +730,24 @@ fn main() {
                             if status.code() == Some(UPDATE_EXIT_CODE) {
                                 should_restart_for_update = true;
                             } else if !st.manual_stop {
-                                unexpected_exit_msg = Some(format!(
+                                let base = format!(
                                     "Sunucu beklenmedik şekilde durdu (kod: {:?}).",
                                     status.code()
-                                ));
+                                );
+                                let log_file = load_or_create_config().log_file;
+                                let detail = fs::read_to_string(&log_file)
+                                    .ok()
+                                    .and_then(|s| {
+                                        s.lines()
+                                            .rev()
+                                            .map(str::trim)
+                                            .find(|l| !l.is_empty())
+                                            .map(|l| l.to_string())
+                                    });
+                                unexpected_exit_msg = Some(match detail {
+                                    Some(line) => format!("{} Son kayıt: {}", base, line),
+                                    None => base,
+                                });
                             }
                         }
                     }

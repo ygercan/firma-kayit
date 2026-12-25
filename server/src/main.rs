@@ -1900,6 +1900,8 @@ fn main() {
     }
 
     if let Err(e) = run_http_server(None) {
+        let log_path = load_or_create_config(&default_config_path()).log_path();
+        append_log(&log_path, &format!("BAŞLATMA HATASI: {}", e));
         eprintln!("HATA: {}", e);
         std::process::exit(1);
     }

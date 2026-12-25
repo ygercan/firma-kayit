@@ -322,14 +322,28 @@ pub fn init_db(conn: &Connection) -> Result<()> {
     )?;
 
     // Safely drop removed legacy columns and unused JSON keys without losing active firm data.
-    let dropped = migrate_drop_legacy_columns(conn)?;
-    let cleaned = migrate_clean_json_fields(conn)?;
+    let dropped = match migrate_drop_legacy_columns(conn) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("UYARI (migrate_drop_legacy_columns): {}", e);
+            false
+        }
+    };
+    let cleaned = match migrate_clean_json_fields(conn) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("UYARI (migrate_clean_json_fields): {}", e);
+            false
+        }
+    };
     if dropped || cleaned {
         let _ = conn.execute_batch("VACUUM;");
     }
 
     // One-time safe migration: move existing faaliyet_bilgileri.yetkili_* into officials if a firm has none yet.
-    migrate_legacy_officials(conn)?;
+    if let Err(e) = migrate_legacy_officials(conn) {
+        eprintln!("UYARI (migrate_legacy_officials): {}", e);
+    }
 
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM firms", [], |r| r.get(0))?;
     if count == 0 {
