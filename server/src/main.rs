@@ -1,5 +1,6 @@
 mod admin_ui;
 mod config;
+mod crypto;
 mod db;
 mod models;
 mod updater;
@@ -51,6 +52,7 @@ struct AppState {
     db_path: PathBuf,
     config_path: PathBuf,
     config: Mutex<ServerConfig>,
+    crypto: crypto::Crypto,
     events_tx: broadcast::Sender<String>,
     active_clients: Mutex<HashMap<String, ClientInfo>>,
 }
@@ -1284,7 +1286,19 @@ async fn list_portals(
             })
         })
         .map_err(internal_err)?;
-    let items = rows.collect::<Result<Vec<_>, _>>().map_err(internal_err)?;
+    let mut items = rows.collect::<Result<Vec<_>, _>>().map_err(internal_err)?;
+    drop(stmt);
+    drop(conn);
+    for item in &mut items {
+        item.sistem_sifresi = state
+            .crypto
+            .decrypt(&item.sistem_sifresi)
+            .map_err(internal_err)?;
+        item.isyeri_sifresi = state
+            .crypto
+            .decrypt(&item.isyeri_sifresi)
+            .map_err(internal_err)?;
+    }
     Ok(Json(items))
 }
 
@@ -1295,6 +1309,14 @@ async fn upsert_portal(
 ) -> Result<Json<PortalCredential>, (StatusCode, Json<Value>)> {
     let now = Utc::now().to_rfc3339();
     let new_id = Uuid::new_v4().to_string();
+    let enc_sistem = state
+        .crypto
+        .encrypt(&payload.sistem_sifresi)
+        .map_err(internal_err)?;
+    let enc_isyeri = state
+        .crypto
+        .encrypt(&payload.isyeri_sifresi)
+        .map_err(internal_err)?;
     let firm_name: Option<String>;
     {
         let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
@@ -1330,8 +1352,8 @@ async fn upsert_portal(
                 portal_key.trim(),
                 payload.kullanici_adi.trim(),
                 payload.isyeri_kodu.trim(),
-                payload.sistem_sifresi,
-                payload.isyeri_sifresi,
+                enc_sistem,
+                enc_isyeri,
                 payload.ek_not.trim(),
                 now,
             ],
@@ -1350,7 +1372,7 @@ async fn upsert_portal(
     emit_event(&state, "portal_update", &firm_id);
 
     let conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
-    let saved = conn
+    let mut saved = conn
         .query_row(
             "SELECT id, firm_id, portal_key, kullanici_adi, isyeri_kodu, sistem_sifresi, isyeri_sifresi, ek_not, updated_at
              FROM portal_credentials WHERE firm_id = ?1 AND portal_key = ?2",
@@ -1369,6 +1391,15 @@ async fn upsert_portal(
                 })
             },
         )
+        .map_err(internal_err)?;
+    drop(conn);
+    saved.sistem_sifresi = state
+        .crypto
+        .decrypt(&saved.sistem_sifresi)
+        .map_err(internal_err)?;
+    saved.isyeri_sifresi = state
+        .crypto
+        .decrypt(&saved.isyeri_sifresi)
         .map_err(internal_err)?;
 
     Ok(Json(saved))
@@ -1415,6 +1446,49 @@ async fn backup_db(State(state): State<Arc<AppState>>) -> Result<impl IntoRespon
     ))
 }
 
+fn migrate_encrypt_portal_credentials(
+    conn: &Connection,
+    crypto: &crypto::Crypto,
+) -> Result<usize, String> {
+    let rows: Vec<(String, String, String)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, sistem_sifresi, isyeri_sifresi FROM portal_credentials")
+            .map_err(|e| e.to_string())?;
+        let mapped = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| e.to_string())?;
+        mapped
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
+    };
+
+    let mut migrated = 0usize;
+    for (id, sistem, isyeri) in rows {
+        let need_sistem = !sistem.is_empty() && !crypto::Crypto::is_encrypted(&sistem);
+        let need_isyeri = !isyeri.is_empty() && !crypto::Crypto::is_encrypted(&isyeri);
+        if !need_sistem && !need_isyeri {
+            continue;
+        }
+        let new_sistem = if need_sistem {
+            crypto.encrypt(&sistem)?
+        } else {
+            sistem
+        };
+        let new_isyeri = if need_isyeri {
+            crypto.encrypt(&isyeri)?
+        } else {
+            isyeri
+        };
+        conn.execute(
+            "UPDATE portal_credentials SET sistem_sifresi = ?1, isyeri_sifresi = ?2 WHERE id = ?3",
+            params![new_sistem, new_isyeri, id],
+        )
+        .map_err(|e| e.to_string())?;
+        migrated += 1;
+    }
+    Ok(migrated)
+}
+
 fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), String> {
     let config_path = default_config_path();
     let cfg = load_or_create_config(&config_path);
@@ -1423,6 +1497,15 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
     let db_path = cfg.db_path();
     let log_path = cfg.log_path();
     let bind = cfg.bind.clone();
+
+    let (crypto_mgr, key_created) =
+        crypto::Crypto::load_or_create(std::path::Path::new(&cfg.data_dir))?;
+    if key_created {
+        append_log(
+            &log_path,
+            "Yeni AES-256-GCM şifreleme anahtarı oluşturuldu (secret.key). Güvenli bir yerde ayrıca yedekleyin!",
+        );
+    }
 
     let conn = Connection::open(&db_path).map_err(|e| format!("SQLite açılamadı: {}", e))?;
     db::init_db(&conn).map_err(|e| format!("Şema oluşturulamadı: {}", e))?;
@@ -1433,12 +1516,22 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         append_log(&log_path, &format!("UYARI - DB bütünlük kontrolü: {}", integrity));
     }
 
+    match migrate_encrypt_portal_credentials(&conn, &crypto_mgr) {
+        Ok(n) if n > 0 => append_log(
+            &log_path,
+            &format!("{} portal kaydı AES-256-GCM ile şifrelendi.", n),
+        ),
+        Ok(_) => {}
+        Err(e) => append_log(&log_path, &format!("UYARI - portal şifreleme göçü: {}", e)),
+    }
+
     let (events_tx, _) = broadcast::channel::<String>(128);
     let state = Arc::new(AppState {
         conn: Mutex::new(conn),
         db_path: db_path.clone(),
         config_path,
         config: Mutex::new(cfg),
+        crypto: crypto_mgr,
         events_tx,
         active_clients: Mutex::new(HashMap::new()),
     });
