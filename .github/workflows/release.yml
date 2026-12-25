@@ -20,9 +20,6 @@ jobs:
           - os: windows-latest
             artifact_path: server/target/release/firma-server.exe
             output_name: firma-server-windows-x64.exe
-          - os: ubuntu-latest
-            artifact_path: server/target/release/firma-server
-            output_name: firma-server-linux-x64
     steps:
       - uses: actions/checkout@v4
 
