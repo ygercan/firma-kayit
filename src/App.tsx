@@ -501,7 +501,7 @@ export default function App() {
     <div className="glass-shell flex h-screen flex-col overflow-hidden">
       {/* Çerçevesiz Üst Başlık & Araç Çubuğu */}
       <header
-        className="glass-bar flex h-11 shrink-0 items-center justify-between gap-2 px-3 select-none"
+        className="glass-bar relative z-40 flex h-11 shrink-0 items-center justify-between gap-2 px-3 select-none"
         data-tauri-drag-region
       >
         <div className="flex items-center gap-2 min-w-0" data-tauri-drag-region>
