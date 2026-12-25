@@ -92,6 +92,16 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
 
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="border:0;margin:0;padding:0;">Yedekler &amp; Geri Yükleme</h2>
+        <button type="button" class="btn-sec" id="btnRefreshBackups">Yenile</button>
+      </div>
+      <div id="backupList" class="sub">Yükleniyor...</div>
+      <div class="msg" id="restoreMsg"></div>
+      <p class="sub" style="margin-top:8px;">Geri yükleme öncesi yedek dosyası bütünlük kontrolünden (<code>quick_check</code>) geçirilir ve mevcut veritabanı güvenlik yedeği olarak saklanır.</p>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <h2 style="border:0;margin:0;padding:0;">Son Log Kayıtları</h2>
         <button type="button" class="btn-sec" id="btnRefreshLogs">Yenile</button>
       </div>
@@ -109,8 +119,57 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
       const l = await fetch('/api/logs').then(r => r.json());
       document.getElementById('logs').textContent = l.lines.join('\n');
     }
+    async function loadBackups() {
+      const box = document.getElementById('backupList');
+      try {
+        const res = await fetch('/api/backups').then(r => r.json());
+        const list = res.backups || [];
+        if (!list.length) {
+          box.textContent = 'Henüz yedek dosyası bulunamadı.';
+          return;
+        }
+        box.innerHTML = '';
+        list.forEach(b => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #e2e8f0;';
+          const kb = (b.size_bytes / 1024).toFixed(1) + ' KB';
+          const dt = new Date(b.modified_at).toLocaleString('tr-TR');
+          const info = document.createElement('div');
+          info.innerHTML = '<strong style="color:#0f172a;font-family:monospace;font-size:12px;"></strong><br><span style="font-size:11px;color:#64748b;">' + kb + ' · ' + dt + '</span>';
+          info.querySelector('strong').textContent = b.filename;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-sec';
+          btn.style.cssText = 'padding:5px 10px;font-size:11.5px;white-space:nowrap;';
+          btn.textContent = 'Geri Yükle';
+          btn.onclick = () => restoreBackup(b.filename);
+          row.appendChild(info);
+          row.appendChild(btn);
+          box.appendChild(row);
+        });
+      } catch (e) {
+        box.textContent = 'Yedek listesi alınamadı.';
+      }
+    }
+    async function restoreBackup(filename) {
+      if (!confirm('"' + filename + '" yedeğine geri dönülecek.\n\nMevcut veritabanı otomatik güvenlik yedeği olarak saklanır ve tüm bağlı istemciler yenilenir. Devam edilsin mi?')) return;
+      showElMsg('restoreMsg', true, 'Geri yükleniyor, lütfen bekleyin...');
+      try {
+        const res = await fetch('/api/backup/restore', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ filename }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Geri yükleme hatası');
+        showElMsg('restoreMsg', true, data.message || 'Yedek geri yüklendi.');
+        await refreshAll();
+      } catch (e) {
+        showElMsg('restoreMsg', false, e.message || String(e));
+      }
+    }
     async function refreshAll() {
-      await Promise.all([loadStatus(), loadLogs()]);
+      await Promise.all([loadStatus(), loadLogs(), loadBackups()]);
     }
     async function load() {
       await loadStatus();
@@ -121,7 +180,7 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
       document.getElementById('backupDir').value = c.config.backup_dir;
       document.getElementById('logFile').value = c.config.log_file;
       document.getElementById('bind').value = c.config.bind;
-      await loadLogs();
+      await Promise.all([loadLogs(), loadBackups()]);
       checkUpdate(true);
     }
     function showElMsg(id, ok, text) {
@@ -202,6 +261,7 @@ pub const ADMIN_HTML: &str = r#"<!doctype html>
         showElMsg('msg', false, data.error || 'Yedek alınamadı.');
       }
     });
+    document.getElementById('btnRefreshBackups').addEventListener('click', loadBackups);
     document.getElementById('btnRefreshLogs').addEventListener('click', refreshAll);
 
     // Canlı SSE bağlantısı

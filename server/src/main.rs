@@ -367,6 +367,205 @@ async fn save_backup_to_disk(State(state): State<Arc<AppState>>) -> Result<Json<
     Ok(Json(json!({ "ok": true, "path": target.to_string_lossy(), "filename": filename })))
 }
 
+#[derive(Debug, Deserialize)]
+struct RestoreBackupPayload {
+    filename: String,
+}
+
+async fn list_backups(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let cfg = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .clone();
+    let backup_dir = cfg.backup_dir_path();
+    let mut items: Vec<(std::time::SystemTime, Value)> = Vec::new();
+
+    if let Ok(entries) = std::fs::read_dir(&backup_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".db") {
+                continue;
+            }
+            let meta = match entry.metadata() {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let modified_iso: chrono::DateTime<Utc> = modified.into();
+            items.push((
+                modified,
+                json!({
+                    "filename": name,
+                    "size_bytes": meta.len(),
+                    "modified_at": modified_iso.to_rfc3339(),
+                }),
+            ));
+        }
+    }
+
+    items.sort_by(|a, b| b.0.cmp(&a.0));
+    let backups: Vec<Value> = items.into_iter().map(|(_, v)| v).collect();
+    Ok(Json(json!({
+        "backup_dir": backup_dir.to_string_lossy(),
+        "backups": backups,
+    })))
+}
+
+async fn restore_backup(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<RestoreBackupPayload>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let filename = payload.filename.trim().to_string();
+    if filename.is_empty()
+        || !filename.ends_with(".db")
+        || filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains("..")
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Geçersiz yedek dosya adı." })),
+        ));
+    }
+
+    let cfg = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .clone();
+    let backup_dir = cfg.backup_dir_path();
+    let backup_path = backup_dir.join(&filename);
+    if !backup_path.is_file() {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Yedek dosyası bulunamadı." })),
+        ));
+    }
+
+    // 1. Pre-validate the selected backup read-only before touching the live database.
+    let total_firms_in_backup: i64 = {
+        let check_conn = Connection::open_with_flags(
+            &backup_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("Yedek dosyası açılamadı: {}", e) })),
+            )
+        })?;
+        let check = db::quick_check(&check_conn);
+        if check != "ok" {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("Yedek dosyası bütünlük kontrolünden geçemedi: {}", check) })),
+            ));
+        }
+        check_conn
+            .query_row("SELECT COUNT(*) FROM firms", [], |r| r.get(0))
+            .map_err(|e| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": format!("Yedek dosyası geçerli firma şeması içermiyor: {}", e) })),
+                )
+            })?
+    };
+
+    // 2. Create a safety backup of the current live DB, then swap atomically.
+    std::fs::create_dir_all(&backup_dir).map_err(internal_err)?;
+    let safety_name = format!(
+        "firma-kayit-geri-yukleme-oncesi-{}.db",
+        Utc::now().format("%Y%m%d-%H%M%S")
+    );
+    let safety_path = backup_dir.join(&safety_name);
+    let safety_escaped = safety_path.to_string_lossy().replace('\'', "''");
+
+    let db_path = state.db_path.clone();
+    let tmp_restore = db_path.with_extension("db.restore_tmp");
+    std::fs::copy(&backup_path, &tmp_restore).map_err(internal_err)?;
+
+    {
+        let mut conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+        conn.execute_batch(&format!("VACUUM INTO '{}';", safety_escaped))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&tmp_restore);
+                internal_err(format!("Güvenlik yedeği alınamadı: {}", e))
+            })?;
+
+        // Release Windows file locks on live DB / WAL / SHM before replacing the file.
+        if let Ok(mem_conn) = Connection::open_in_memory() {
+            *conn = mem_conn;
+        }
+
+        let wal_path = db_path.with_extension("db-wal");
+        let shm_path = db_path.with_extension("db-shm");
+        let _ = std::fs::remove_file(&wal_path);
+        let _ = std::fs::remove_file(&shm_path);
+
+        if db_path.exists() {
+            if let Err(e) = std::fs::remove_file(&db_path) {
+                // Roll back to safety snapshot on lock/permission failure.
+                if let Ok(reopen) = Connection::open(&db_path) {
+                    let _ = db::init_db(&reopen);
+                    *conn = reopen;
+                }
+                let _ = std::fs::remove_file(&tmp_restore);
+                return Err(internal_err(format!("Mevcut veritabanı değiştirilemedi: {}", e)));
+            }
+        }
+
+        if let Err(e) = std::fs::rename(&tmp_restore, &db_path) {
+            let _ = std::fs::copy(&safety_path, &db_path);
+            let _ = std::fs::remove_file(&tmp_restore);
+            if let Ok(reopen) = Connection::open(&db_path) {
+                let _ = db::init_db(&reopen);
+                *conn = reopen;
+            }
+            return Err(internal_err(format!("Yedek dosyası yerleştirilemedi: {}", e)));
+        }
+
+        let new_conn = Connection::open(&db_path).map_err(|e| {
+            let _ = std::fs::copy(&safety_path, &db_path);
+            internal_err(format!("Geri yüklenen veritabanı açılamadı: {}", e))
+        })?;
+        db::init_db(&new_conn).map_err(internal_err)?;
+        if let Err(e) = migrate_encrypt_portal_credentials(&new_conn, &state.crypto) {
+            append_log(
+                &cfg.log_path(),
+                &format!("UYARI - geri yükleme sonrası şifreleme göçü: {}", e),
+            );
+        }
+        *conn = new_conn;
+    }
+
+    append_log(
+        &cfg.log_path(),
+        &format!(
+            "Yedekten geri yüklendi: {} ({} firma). Güvenlik yedeği: {}",
+            filename, total_firms_in_backup, safety_name
+        ),
+    );
+    emit_event(&state, "restore", "");
+
+    Ok(Json(json!({
+        "ok": true,
+        "restored_file": filename,
+        "safety_backup": safety_name,
+        "total_firms": total_firms_in_backup,
+        "message": format!(
+            "Yedek başarıyla geri yüklendi ({} firma). Önceki veritabanı '{}' olarak saklandı.",
+            total_firms_in_backup, safety_name
+        )
+    })))
+}
+
 async fn health(
     State(state): State<Arc<AppState>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -1555,6 +1754,8 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         .route("/api/stats", get(get_stats))
         .route("/api/backup", get(backup_db))
         .route("/api/backup/save", post(save_backup_to_disk))
+        .route("/api/backups", get(list_backups))
+        .route("/api/backup/restore", post(restore_backup))
         .route("/api/firms", get(list_firms).post(create_firm))
         .route("/api/firms/:id", get(get_firm).put(update_firm).delete(delete_firm))
         .route("/api/firms/:id/branches", post(add_branch))
