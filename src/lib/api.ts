@@ -107,6 +107,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(firm),
     }),
+  importFirms: (firms: FirmDetail[]) =>
+    request<{
+      inserted: number;
+      skipped: number;
+      safety_backup: string;
+      warnings: string[];
+    }>("/api/firms/import", {
+      method: "POST",
+      body: JSON.stringify({ firms }),
+    }),
   updateFirm: (id: string, firm: FirmDetail) =>
     request<FirmDetail>(`/api/firms/${id}`, {
       method: "PUT",

@@ -5,12 +5,14 @@ import {
   Building2,
   Database,
   Download,
+  FileSpreadsheet,
   Lock,
   Minus,
   Moon,
   PanelLeft,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   Save,
   Search,
@@ -32,6 +34,8 @@ import {
   type FirmListItem,
 } from "./types/firm";
 import { CopyButton } from "./components/CopyButton";
+import { FirmPrintModal } from "./components/FirmPrintModal";
+import { ImportFirmsModal } from "./components/ImportFirmsModal";
 import { NewFirmModal } from "./components/NewFirmModal";
 import { ServerSettingsModal } from "./components/ServerSettingsModal";
 import { FirmaBilgileriTab } from "./components/tabs/FirmaBilgileriTab";
@@ -79,6 +83,8 @@ export default function App() {
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newFirmOpen, setNewFirmOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [serverUrl, setServerUrlState] = useState(getServerUrl());
   const [liveSync, setLiveSync] = useState(false);
   const [remoteConflict, setRemoteConflict] = useState(false);
@@ -658,6 +664,16 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => setImportOpen(true)}
+            className="glass-btn flex items-center gap-1 px-2 py-1.5 text-[11.5px]"
+            title="Excel / CSV ile Firma İçe Aktar"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            <span className="hidden lg:inline">İçe Aktar</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleDownloadBackup}
             className="glass-btn flex items-center gap-1 px-2 py-1.5 text-[11.5px]"
             title="Veritabanı Yedeği İndir"
@@ -1027,6 +1043,15 @@ export default function App() {
                     )}
                     <button
                       type="button"
+                      onClick={() => setPrintOpen(true)}
+                      className="glass-btn flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium"
+                      title="Firma Tanıtıcı Sayfa Çıktısı (A4 / PDF)"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Yazdır
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleDelete}
                       className="glass-danger flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium"
                     >
@@ -1181,6 +1206,24 @@ export default function App() {
         initialUrl={serverUrl}
         onClose={() => setSettingsOpen(false)}
         onSaveUrl={saveServerConfig}
+      />
+
+      {/* Excel / CSV Toplu İçe Aktarım Modal */}
+      <ImportFirmsModal
+        open={importOpen}
+        existingFirms={firms}
+        onClose={() => setImportOpen(false)}
+        onImported={(count) => {
+          loadList(query);
+          showToast("ok", `${count} firma başarıyla içe aktarıldı.`);
+        }}
+      />
+
+      {/* Firma Tanıtıcı Sayfa Çıktısı (A4 / PDF) Modal */}
+      <FirmPrintModal
+        open={printOpen}
+        firm={firm}
+        onClose={() => setPrintOpen(false)}
       />
     </div>
   );

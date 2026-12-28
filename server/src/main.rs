@@ -920,6 +920,208 @@ async fn create_firm(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
+#[derive(Debug, Deserialize)]
+struct ImportFirmsPayload {
+    firms: Vec<UpsertFirmPayload>,
+}
+
+#[derive(Debug, Serialize)]
+struct ImportFirmsResult {
+    inserted: usize,
+    skipped: usize,
+    safety_backup: String,
+    warnings: Vec<String>,
+}
+
+async fn import_firms(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ImportFirmsPayload>,
+) -> Result<Json<ImportFirmsResult>, (StatusCode, Json<Value>)> {
+    if payload.firms.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "İçe aktarılacak firma satırı bulunamadı." })),
+        ));
+    }
+    if payload.firms.len() > 2000 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Tek seferde en fazla 2000 firma içe aktarılabilir." })),
+        ));
+    }
+
+    let backup_dir = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .backup_dir_path();
+    std::fs::create_dir_all(&backup_dir).map_err(internal_err)?;
+    let safety_name = format!(
+        "firma-kayit-import-oncesi-{}.db",
+        Utc::now().format("%Y%m%d-%H%M%S")
+    );
+    let safety_path = backup_dir.join(&safety_name);
+    let safety_escaped = safety_path.to_string_lossy().replace('\'', "''");
+
+    let mut conn = state.conn.lock().map_err(|_| internal_err("db lock error"))?;
+    conn.execute_batch(&format!("VACUUM INTO '{}';", safety_escaped))
+        .map_err(|e| internal_err(format!("İçe aktarım öncesi güvenlik yedeği alınamadı: {}", e)))?;
+
+    let mut existing_vkns = std::collections::HashSet::<String>::new();
+    let mut existing_tckns = std::collections::HashSet::<String>::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT vkn, tckn FROM firms")
+            .map_err(internal_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                let vkn: String = row.get(0)?;
+                let tckn: String = row.get(1)?;
+                Ok((vkn, tckn))
+            })
+            .map_err(internal_err)?;
+        for r in rows {
+            if let Ok((vkn, tckn)) = r {
+                let v = vkn.trim().to_string();
+                let t = tckn.trim().to_string();
+                if !v.is_empty() {
+                    existing_vkns.insert(v);
+                }
+                if !t.is_empty() {
+                    existing_tckns.insert(t);
+                }
+            }
+        }
+    }
+
+    let tx = conn.transaction().map_err(internal_err)?;
+    let now = Utc::now().to_rfc3339();
+    let mut inserted = 0usize;
+    let mut skipped = 0usize;
+    let mut warnings: Vec<String> = Vec::new();
+
+    for (idx, item) in payload.firms.into_iter().enumerate() {
+        let row_no = idx + 1;
+        let tanitici = item.tanitici_ad.trim().to_string();
+        if tanitici.is_empty() {
+            skipped += 1;
+            warnings.push(format!("Satır {}: Firma tanıtıcı adı boş, atlandı.", row_no));
+            continue;
+        }
+
+        let vkn = item.vkn.trim().to_string();
+        let tckn = item.tckn.trim().to_string();
+
+        if !vkn.is_empty() && existing_vkns.contains(&vkn) {
+            skipped += 1;
+            warnings.push(format!(
+                "Satır {} ({}): VKN {} zaten kayıtlı, atlandı.",
+                row_no, tanitici, vkn
+            ));
+            continue;
+        }
+        if !tckn.is_empty() && existing_tckns.contains(&tckn) {
+            skipped += 1;
+            warnings.push(format!(
+                "Satır {} ({}): TCKN {} zaten kayıtlı, atlandı.",
+                row_no, tanitici, tckn
+            ));
+            continue;
+        }
+
+        let id = Uuid::new_v4().to_string();
+        let sube = if item.sube_adi.trim().is_empty() {
+            "MERKEZ".to_string()
+        } else {
+            item.sube_adi.trim().to_string()
+        };
+        let mukellefiyet = if item.mukellefiyet_turu.trim().is_empty() {
+            "Anonim Şirket".to_string()
+        } else {
+            item.mukellefiyet_turu.trim().to_string()
+        };
+        let defter = if item.defter_turu.trim().is_empty() {
+            "Genel Muhasebe".to_string()
+        } else {
+            item.defter_turu.trim().to_string()
+        };
+
+        tx.execute(
+            r#"INSERT INTO firms (
+                id, tanitici_ad, unvan_ad, unvan_soyad, vkn, tckn,
+                sube_adi, mukellefiyet_turu, defter_turu,
+                e_defter, serbest_meslek, aktif, version, created_at, updated_at,
+                firma_bilgileri, faaliyet_bilgileri, sgk_iskur_bilgileri
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6,
+                ?7, ?8, ?9,
+                ?10, ?11, ?12, 1, ?13, ?13,
+                ?14, ?15, ?16
+            )"#,
+            params![
+                id,
+                tanitici,
+                item.unvan_ad.trim(),
+                item.unvan_soyad.trim(),
+                vkn,
+                tckn,
+                sube,
+                mukellefiyet,
+                defter,
+                item.e_defter as i64,
+                item.serbest_meslek as i64,
+                item.aktif as i64,
+                now,
+                item.firma_bilgileri.to_string(),
+                item.faaliyet_bilgileri.to_string(),
+                item.sgk_iskur_bilgileri.to_string(),
+            ],
+        )
+        .map_err(internal_err)?;
+
+        tx.execute(
+            "INSERT INTO branches (id, firm_id, kod, ad, unvan, adres) VALUES (?1, ?2, '1', ?3, '', '')",
+            params![Uuid::new_v4().to_string(), id, sube],
+        )
+        .map_err(internal_err)?;
+
+        if !vkn.is_empty() {
+            existing_vkns.insert(vkn);
+        }
+        if !tckn.is_empty() {
+            existing_tckns.insert(tckn);
+        }
+        inserted += 1;
+    }
+
+    tx.commit().map_err(internal_err)?;
+    drop(conn);
+
+    let log_path = state
+        .config
+        .lock()
+        .map_err(|_| internal_err("config lock error"))?
+        .log_path();
+    append_log(
+        &log_path,
+        &format!(
+            "Excel/CSV içe aktarım: {} eklendi, {} atlandı (yedek: {})",
+            inserted, skipped, safety_name
+        ),
+    );
+    if inserted > 0 {
+        emit_event(&state, "import", "bulk");
+    }
+
+    Ok(Json(ImportFirmsResult {
+        inserted,
+        skipped,
+        safety_backup: safety_name,
+        warnings,
+    }))
+}
+
+
 async fn update_firm(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
@@ -1757,6 +1959,7 @@ fn run_http_server(shutdown_rx: Option<oneshot::Receiver<()>>) -> Result<(), Str
         .route("/api/backups", get(list_backups))
         .route("/api/backup/restore", post(restore_backup))
         .route("/api/firms", get(list_firms).post(create_firm))
+        .route("/api/firms/import", post(import_firms))
         .route("/api/firms/:id", get(get_firm).put(update_firm).delete(delete_firm))
         .route("/api/firms/:id/branches", post(add_branch))
         .route("/api/firms/:id/branches/:branch_id", delete(delete_branch))

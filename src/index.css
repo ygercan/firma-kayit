@@ -412,3 +412,59 @@ fieldset:disabled label {
   border-color: var(--lg-accent);
   box-shadow: 0 0 0 2px var(--lg-accent-soft);
 }
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  #root,
+  .no-print {
+    display: none !important;
+  }
+
+  #firm-print-backdrop {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  #firm-print-backdrop > div {
+    max-width: none !important;
+    max-height: none !important;
+    display: block !important;
+  }
+
+  #firm-print-backdrop .overflow-y-auto {
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  #firm-print-sheet {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+

@@ -15,9 +15,10 @@ Uzun vadeli ticari notlar: `ROADMAP.md`.
 - [x] **Faz 1 (Ticari Hazırlık):** `portal_credentials` **AES-256-GCM** şifreleme (`server/src/crypto.rs`, `0873fdb`), `.bat` release artefaktları kaldırıldı
 - [x] **v0.11.0:** Liquid Glass rehberli kurulum sihirbazı (`setup-app/`, `70fdd0f`), Türkçe Windows `Users` SID (`*S-1-5-32-545`) izin düzeltmesi
 - [x] **Faz 3a (Yedekten Geri Yükleme):** `GET /api/backups`, `POST /api/backup/restore` (`quick_check` doğrulaması, path traversal koruması, geri yükleme öncesi snapshot, SSE yenileme) + yönetim paneli kartı (`c504e87`)
+- [x] **Faz 3b (Excel/CSV İçe Aktarım):** `POST /api/firms/import` (güvenlik yedeği, tek transaction, mükerrer VKN/TCKN atla+uyar, SSE) + `ImportFirmsModal` (`.xlsx`/`.csv` şablon indir, önizleme)
+- [x] **Faz 4a (Firma Tanıtıcı A4 Çıktısı):** `FirmPrintModal` + `@media print` kurumsal beyaz A4 döküm (yalnızca firma ünvanı/bilgileri, notlar ve portal şifreleri varsayılan kapalı)
 - [ ] **Faz 2 (Ticari Hazırlık):** Kullanıcı girişi, rol/yetki ve audit logda kullanıcı adı
-- [ ] **Faz 3b (Ticari Hazırlık):** Excel/CSV içe & dışa aktarım
-- [ ] **Faz 4:** Açılış sekmesi/ekranı son kararı, VKN/TCKN/IBAN doğrulama, PDF kart çıktısı, Code Signing
+- [ ] **Faz 4b:** Açılış sekmesi/ekranı son kararı, VKN/TCKN/IBAN doğrulama, Excel dışa aktarım, Code Signing
 
 ## Kararlar
 - **Sunucu modeli:** Windows Servisi yerine `Firma-Kayit-Server-windows-x64.exe` mini tepsi uygulaması (`HKCU` otomatik başlatma, admin şifresi gerekmez).
@@ -25,15 +26,17 @@ Uzun vadeli ticari notlar: `ROADMAP.md`.
 - **Güncelleme:** İstemci güncellenirken sunucu eskiyse onay sorup `POST /api/update/apply` çağırır; başlatıcı `exit 42` görüp `.new` → `.exe` değiştirir.
 - **SGK Sicil No:** Ekranda hanelere ayrılmış görünür, kopyalarken bitişik rakam kopyalar; düzenlemede 9 kutu auto-advance.
 - **Portallar:** GİB (`gib_ortak`) ve SGK (`sgk_ortak`) ortak şifre kullanır; `on_new_window` ile yönetilen popup açılır, ilk pencere küçülür.
+- **Excel İçe Aktarım:** Yalnızca firma ana kartı (`firms`) alınır; mükerrer VKN/TCKN atlanır ve uyarı verilir; işlem öncesi otomatik DB yedeği alınır.
+- **Firma A4 Çıktısı:** Ofis logosu/başlığı yok; her döküm firma ünvanı ve firma bilgileriyle başlar; şifre ve notlar varsayılan kapalıdır.
 - **Release kuralı:** İmzalı `TAURI_SIGNING_PRIVATE_KEY` parolasızdır; CI `v*` tag push'unda çalışır (`ubuntu-latest` server build çıkarıldı, `5b5c001`).
 
 ## Durum
 - Son release etiketi: **`v0.11.0`** (`70fdd0f`).
-- Güncel `main`: **`c504e87`** (üzerinde `5b5c001` ve `c504e87` birikti, yeni release henüz çıkılmadı).
+- Güncel `main`: `v0.11.0` üzerine yedekten geri yükleme, Excel/CSV içe aktarım ve firma tanıtıcı A4 çıktısı eklendi (yeni release henüz çıkılmadı).
 - Canlı sunucu: `172.17.70.11` (HTTP `8787`, UDP `8788`), veri klasörü `C:\oguzataERP`.
 
 ## Sıradaki Adım
 1. `SGK Ortak Şifre` modal ortalama düzeltmesi (`HizliGirisTab.tsx:391`, `createPortal`).
-2. `Firma-Kayit-Kurulum-windows-x64.exe` saha testi (sunucu / istemci / tek bilgisayar akışları).
-3. **Faz 3b** (`Excel/CSV` içe–dışa aktarım) veya **Faz 4** (`VKN/TCKN/IBAN` doğrulama).
+2. `Firma-Kayit-Kurulum-windows-x64.exe` saha testi + yeni release çıkışı (kullanıcı onayladığında).
+3. **Faz 4b** (`VKN/TCKN/IBAN` doğrulama, Excel dışa aktarım) veya **Faz 2** (kullanıcı girişi/roller).
 
