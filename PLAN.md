@@ -10,10 +10,13 @@ Uzun vadeli ticari notlar: `ROADMAP.md`.
 - [x] **v0.6–v0.7:** Hızlı Giriş (6 portal), salt okunur / `Düzelt` kilidi, DB şema temizliği
 - [x] **v0.8:** Mini sunucu başlatıcı (`server-app/`), bağlı makineler (`/api/clients`), karşılıklı güncelleme (`exit 42`), ortak GİB/SGK şifreleri, tek alan Telefon, yönetilen SGK popup penceresi
 - [x] **v0.9:** Liquid Glass çift tema (**Buzlu Açık / Füme Gece**), çerçevesiz başlık çubuğu, favicon+SVG portal logoları
-- [x] **v0.10:** Sabit 2 satır ünvanlı sol liste, eşmerkezli yuvarlatılmış sağ panel, **5 sekme** (`Genel`, `Ortak / Yetkililer`, `SGK & Taşeron`, `Hızlı Giriş`, `Finans & Notlar`), `Şahıs/Şirket` ortaklık + yetki süresi sayacı & masaüstü bildirimi, 9 kutulu SGK Sicil No (bitişik kopyala), kopyalama ikonları, istemci `Yedek` Blob indirme, DB `synchronous=FULL` + `quick_check` + günlük otomatik yedek (30 gün rotasyon)
-- [ ] **Faz 1 (Ticari Hazırlık):** `portal_credentials` AES-256-GCM şifreleme
+- [x] **v0.10:** Sabit 2 satır ünvanlı sol liste, eşmerkezli yuvarlatılmış sağ panel, **5 sekme**, `Şahıs/Şirket` ortaklık + yetki süresi sayacı & masaüstü bildirimi, 9 kutulu SGK Sicil No, istemci `Yedek` Blob indirme, DB `synchronous=FULL` + `quick_check` + günlük otomatik yedek (30 gün rotasyon)
+- [x] **v0.10.1:** Sunucu hata loglama/migration güvenliği, güncellemede yetim `firma-server` temizliği, bildirim popover `z-index` düzeltmesi (`dbcddc3`)
+- [x] **Faz 1 (Ticari Hazırlık):** `portal_credentials` **AES-256-GCM** şifreleme (`server/src/crypto.rs`, `0873fdb`), `.bat` release artefaktları kaldırıldı
+- [x] **v0.11.0:** Liquid Glass rehberli kurulum sihirbazı (`setup-app/`, `70fdd0f`), Türkçe Windows `Users` SID (`*S-1-5-32-545`) izin düzeltmesi
+- [x] **Faz 3a (Yedekten Geri Yükleme):** `GET /api/backups`, `POST /api/backup/restore` (`quick_check` doğrulaması, path traversal koruması, geri yükleme öncesi snapshot, SSE yenileme) + yönetim paneli kartı (`c504e87`)
 - [ ] **Faz 2 (Ticari Hazırlık):** Kullanıcı girişi, rol/yetki ve audit logda kullanıcı adı
-- [ ] **Faz 3 (Ticari Hazırlık):** Excel/CSV içe & dışa aktarım + yedekten tek tık geri yükleme
+- [ ] **Faz 3b (Ticari Hazırlık):** Excel/CSV içe & dışa aktarım
 - [ ] **Faz 4:** Açılış sekmesi/ekranı son kararı, VKN/TCKN/IBAN doğrulama, PDF kart çıktısı, Code Signing
 
 ## Kararlar
@@ -22,11 +25,15 @@ Uzun vadeli ticari notlar: `ROADMAP.md`.
 - **Güncelleme:** İstemci güncellenirken sunucu eskiyse onay sorup `POST /api/update/apply` çağırır; başlatıcı `exit 42` görüp `.new` → `.exe` değiştirir.
 - **SGK Sicil No:** Ekranda hanelere ayrılmış görünür, kopyalarken bitişik rakam kopyalar; düzenlemede 9 kutu auto-advance.
 - **Portallar:** GİB (`gib_ortak`) ve SGK (`sgk_ortak`) ortak şifre kullanır; `on_new_window` ile yönetilen popup açılır, ilk pencere küçülür.
-- **Release kuralı:** İmzalı `TAURI_SIGNING_PRIVATE_KEY` parolasızdır; CI `v*` tag push'unda 5 işi çalıştırır.
+- **Release kuralı:** İmzalı `TAURI_SIGNING_PRIVATE_KEY` parolasızdır; CI `v*` tag push'unda çalışır (`ubuntu-latest` server build çıkarıldı, `5b5c001`).
 
 ## Durum
-- Güncel kod `main` üzerinde **`v0.10.0`** (`1b5a72c`).
+- Son release etiketi: **`v0.11.0`** (`70fdd0f`).
+- Güncel `main`: **`c504e87`** (üzerinde `5b5c001` ve `c504e87` birikti, yeni release henüz çıkılmadı).
 - Canlı sunucu: `172.17.70.11` (HTTP `8787`, UDP `8788`), veri klasörü `C:\oguzataERP`.
 
 ## Sıradaki Adım
-`v0.10.0` sahada test edilecek (5 sekme, Ortak/Yetkililer masaüstü bildirimi, 9 kutulu SGK girişi, istemci yedek indirme, DB otomatik temizlik/yedek). Ardından **Faz 1** (`AES-256-GCM`) için karar verilecek.
+1. `SGK Ortak Şifre` modal ortalama düzeltmesi (`HizliGirisTab.tsx:391`, `createPortal`).
+2. `Firma-Kayit-Kurulum-windows-x64.exe` saha testi (sunucu / istemci / tek bilgisayar akışları).
+3. **Faz 3b** (`Excel/CSV` içe–dışa aktarım) veya **Faz 4** (`VKN/TCKN/IBAN` doğrulama).
+
