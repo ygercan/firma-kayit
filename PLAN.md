@@ -31,12 +31,10 @@ Uzun vadeli ticari notlar: `ROADMAP.md`.
 - **Release kuralı:** İmzalı `TAURI_SIGNING_PRIVATE_KEY` parolasızdır; CI `v*` tag push'unda çalışır (`ubuntu-latest` server build çıkarıldı, `5b5c001`).
 
 ## Durum
-- Son release etiketi: **`v0.11.0`** (`70fdd0f`).
-- Güncel `main`: `v0.11.0` üzerine yedekten geri yükleme, Excel/CSV içe aktarım ve firma tanıtıcı A4 çıktısı eklendi (yeni release henüz çıkılmadı).
+- Son release etiketi: **`v0.12.0`** (yedekten geri yükleme, Excel/CSV içe aktarım, firma tanıtıcı A4 çıktısı).
 - Canlı sunucu: `172.17.70.11` (HTTP `8787`, UDP `8788`), veri klasörü `C:\oguzataERP`.
 
 ## Sıradaki Adım
-1. `SGK Ortak Şifre` modal ortalama düzeltmesi (`HizliGirisTab.tsx:391`, `createPortal`).
-2. `Firma-Kayit-Kurulum-windows-x64.exe` saha testi + yeni release çıkışı (kullanıcı onayladığında).
-3. **Faz 4b** (`VKN/TCKN/IBAN` doğrulama, Excel dışa aktarım) veya **Faz 2** (kullanıcı girişi/roller).
+1. `v0.12.0` GitHub Actions derlemesi ve saha testi (Excel/CSV içe aktarım, A4 yazdırma/PDF, yedek geri yükleme, kurulum sihirbazı).
+2. **Faz 4b** (`VKN/TCKN/IBAN` doğrulama, Excel dışa aktarım) veya **Faz 2** (kullanıcı girişi/roller).
 
